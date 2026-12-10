@@ -42,3 +42,9 @@ export function distanceKm(a: [number, number], b: [number, number]): number {
   const s = Math.sin(dLat / 2) ** 2 + Math.cos(rad(a[1])) * Math.cos(rad(b[1])) * Math.sin(dLng / 2) ** 2;
   return 2 * R * Math.asin(Math.sqrt(s));
 }
+
+/** Up to two capital initials for a person's badge: "Maya Lee" → "ML". */
+export function initialsOf(name: string): string {
+  const words = name.match(/[\p{L}\p{N}]+/gu) ?? [];
+  return words.slice(0, 2).map((w) => w.charAt(0).toUpperCase()).join("") || "?";
+}
