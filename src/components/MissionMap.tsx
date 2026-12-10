@@ -5,12 +5,15 @@ import type { GeoJSONSource, Map as MapLibreMap, Marker } from "maplibre-gl";
 import "maplibre-gl/dist/maplibre-gl.css";
 
 import { focusBounds, isMissionsResponse, type MissionsResponse } from "@/lib/calendar";
+import { isPlacesResponse, type PlaceHit } from "@/lib/geocode";
+import type { CreateResponse } from "@/lib/newMission";
 import { CATEGORIES, CITY_VIEW, HOME, MISSIONS, type Mission, type MissionCategory } from "@/lib/events";
 import { distanceKm, formatWhen } from "@/lib/format";
 import { missionMapStyle, ROUTE_COLOR } from "@/lib/mapStyle";
 import { Icon } from "./icons";
 import { MissionCard } from "./MissionCard";
-import { HOME_SVG, pinSvg } from "./pin";
+import { NewMissionForm } from "./NewMissionForm";
+import { DRAFT_SVG, HOME_SVG, pinSvg } from "./pin";
 
 const TOUR_MS = 3600;
 const HIDE_DELAY_MS = 220;
@@ -61,6 +64,13 @@ export default function MissionMap() {
   const [loadKey, setLoadKey] = useState(0);
   const [here, setHere] = useState<[number, number] | null>(null);
   const [unplacedOpen, setUnplacedOpen] = useState(false);
+  const [composing, setComposing] = useState(false);
+  const [picking, setPicking] = useState(false);
+  const [draftPlace, setDraftPlace] = useState<PlaceHit | null>(null);
+  const [placeBusy, setPlaceBusy] = useState(false);
+  const draftMarkerRef = useRef<Marker | null>(null);
+  /** Set while the user is choosing a spot for a new mission; the map's click handler calls it. */
+  const pickRef = useRef<((at: [number, number]) => void) | null>(null);
 
   const signedIn = data?.status === "ok";
   // Sample events only when signed out; a signed-in user never sees made-up events.
@@ -254,7 +264,8 @@ export default function MissionMap() {
       map.on("moveend", readStreet);
       map.on("idle", readStreet);
 
-      map.on("click", () => {
+      map.on("click", (ev) => {
+        if (pickRef.current) return pickRef.current([ev.lngLat.lng, ev.lngLat.lat]);
         setPinned(false);
         setSelectedId(null);
       });
@@ -391,7 +402,108 @@ export default function MissionMap() {
     frame(1000);
   }, [closeCard, frame]);
 
-  const comingSoon = useCallback(() => flash("Add a place is coming next"), [flash]);
+  const comingSoon = useCallback(() => flash("Saved places are coming next"), [flash]);
+
+  // ----- new missions -----
+  const startMission = useCallback(() => {
+    if (data?.status !== "ok") {
+      return flash(data?.status === "demo" && data.configured ? "Sign in with Google (G) to create missions" : "Sign in to create missions");
+    }
+    setTouring(false);
+    closeCard();
+    setSideOpen(false);
+    setComposing(true);
+  }, [data, flash, closeCard]);
+
+  const stopMission = useCallback(() => {
+    setComposing(false);
+    setPicking(false);
+    setDraftPlace(null);
+  }, []);
+
+  /** Names the spot the user clicked or dragged to, keeping the exact point even if no name is found. */
+  const placeAt = useCallback(async (at: [number, number]) => {
+    const bare: PlaceHit = { place: "Dropped pin", address: `${at[1].toFixed(5)}, ${at[0].toFixed(5)}`, coords: at };
+    setDraftPlace(bare);
+    setPlaceBusy(true);
+    try {
+      const r = await fetch(`/api/places?at=1&lon=${at[0]}&lat=${at[1]}`);
+      const body: unknown = await r.json();
+      const hit = isPlacesResponse(body) && body.status === "ok" ? body.places[0] : undefined;
+      // A later click may have moved the pin while this lookup was out.
+      if (hit) setDraftPlace((cur) => (cur && cur.coords === at ? hit : cur));
+    } catch {
+      // The bare pin still saves; it just has no street name.
+    } finally {
+      setPlaceBusy(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    pickRef.current = picking
+      ? (at) => {
+          setPicking(false);
+          void placeAt(at);
+        }
+      : null;
+    const canvas = mapRef.current?.getCanvas();
+    if (canvas) canvas.style.cursor = picking ? "crosshair" : "";
+  }, [picking, placeAt]);
+
+  // Draft pin for the new mission's place; drag it to fine-tune.
+  useEffect(() => {
+    const map = mapRef.current;
+    const maplibre = libRef.current;
+    if (!mapReady || !map || !maplibre) return;
+    if (!composing || !draftPlace) {
+      draftMarkerRef.current?.remove();
+      return;
+    }
+    if (!draftMarkerRef.current) {
+      const el = document.createElement("div");
+      el.className = "draft-pin";
+      el.innerHTML = DRAFT_SVG;
+      const marker = new maplibre.Marker({ element: el, anchor: "bottom", draggable: true });
+      marker.on("dragend", () => {
+        const p = marker.getLngLat();
+        void placeAt([p.lng, p.lat]);
+      });
+      draftMarkerRef.current = marker;
+    }
+    draftMarkerRef.current.setLngLat(draftPlace.coords).addTo(map);
+    const pad = window.innerWidth > 700 ? { left: sidePad(), right: 420, top: 60, bottom: 60 } : { left: 0, right: 0, top: 60, bottom: window.innerHeight * 0.5 };
+    if (!map.getBounds().contains(draftPlace.coords)) map.easeTo({ center: draftPlace.coords, padding: pad, duration: 700 });
+  }, [mapReady, composing, draftPlace, placeAt]);
+
+  const nearCentre = useCallback((): [number, number] | null => {
+    const c = mapRef.current?.getCenter();
+    return c ? [c.lng, c.lat] : null;
+  }, []);
+
+  const missionSaved = useCallback(
+    (res: Extract<CreateResponse, { status: "ok" }>) => {
+      stopMission();
+      setData((d) => {
+        if (d?.status !== "ok") return d;
+        const byTime = (a: { date: string; start: string }, b: { date: string; start: string }) =>
+          (a.date + a.start).localeCompare(b.date + b.start);
+        return {
+          ...d,
+          missions: res.mission ? [...d.missions, res.mission].sort(byTime) : d.missions,
+          unplaced: res.unplaced ? [...d.unplaced, res.unplaced].sort(byTime) : d.unplaced,
+        };
+      });
+      const sent = res.invited ? ` · ${res.invited === 1 ? "invite" : `${res.invited} invites`} sent` : "";
+      flash(`Saved to Google Calendar${sent}${res.mission ? "" : " · no place, so it's under No location"}`);
+      if (res.mission) {
+        const m = res.mission;
+        setOpenCats((o) => ({ ...o, [m.category]: true }));
+        // Wait a frame so the new pin exists before the card is placed beside it.
+        window.requestAnimationFrame(() => flyToMission(m));
+      }
+    },
+    [stopMission, flash, flyToMission],
+  );
 
   const account = useCallback(async () => {
     if (!data) return;
@@ -412,9 +524,17 @@ export default function MissionMap() {
       if ((e.target as HTMLElement).closest("input,textarea,select") || e.metaKey || e.ctrlKey || e.altKey) return;
       const k = e.key.toLowerCase();
       if (k === "escape") {
+        if (picking) return setPicking(false);
+        if (composing) return stopMission();
         setTouring(false);
         closeCard();
-      } else if (k === "r") recenter();
+      } else if (composing) return;
+      else if (k === "n") {
+        // Otherwise the "n" lands in the title box that the panel focuses on opening.
+        e.preventDefault();
+        startMission();
+      }
+      else if (k === "r") recenter();
       else if (k === "t") setTouring((t) => !t);
       else if (k === "v") setIs3d((v) => !v);
       else if (k === "p") comingSoon();
@@ -422,7 +542,7 @@ export default function MissionMap() {
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [closeCard, recenter, comingSoon, account]);
+  }, [closeCard, recenter, comingSoon, account, picking, composing, stopMission, startMission]);
 
   // ----- clock -----
   useEffect(() => {
@@ -454,7 +574,7 @@ export default function MissionMap() {
           : "Sample events · Sydney · Dec 2026";
 
   return (
-    <div className="app">
+    <div className={`app ${composing ? "composing" : ""}`}>
       <header className="top">
         <span className="clock">{clock}</span>
         <span className="tab">Map</span>
@@ -524,7 +644,7 @@ export default function MissionMap() {
             )}
           </div>
         )}
-        <button className="add" onClick={comingSoon} title="Add a place (coming soon)" aria-label="Add a place">
+        <button className="add" onClick={startMission} title="New mission (N)" aria-label="New mission">
           +
         </button>
       </nav>
@@ -535,7 +655,10 @@ export default function MissionMap() {
       )}
 
       <div className="keys cap">
-        <button className="opt" onClick={comingSoon} title="Add a place (coming soon)">
+        <button onClick={startMission}>
+          New mission <kbd>N</kbd>
+        </button>
+        <button className="opt" onClick={comingSoon} title="Saved places (coming soon)">
           Add location <kbd>P</kbd>
         </button>
         <button onClick={recenter}>
@@ -567,6 +690,28 @@ export default function MissionMap() {
       <div className="note" role="status">
         {status}
       </div>
+
+      {picking && (
+        <div className="picking cap" role="status">
+          Click the map to set the place <kbd>Esc</kbd>
+        </div>
+      )}
+
+      {composing && data?.status === "ok" && (
+        <NewMissionForm
+          calendars={data.calendars}
+          people={data.people}
+          canWrite={data.canWrite}
+          place={draftPlace}
+          placeBusy={placeBusy}
+          hidden={picking}
+          onPlace={setDraftPlace}
+          onPickOnMap={() => setPicking(true)}
+          near={nearCentre}
+          onSaved={missionSaved}
+          onClose={stopMission}
+        />
+      )}
 
       <MissionCard
         ref={cardRef}
