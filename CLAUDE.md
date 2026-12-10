@@ -19,7 +19,7 @@ Roadmap, in order. Do not start a later step inside an earlier one's PR.
 - **Next.js 16, App Router, TypeScript strict**, React 19. Code lives in `src/`.
 - **MapLibre GL JS 6** with **OpenFreeMap** vector tiles (OpenMapTiles schema). No Mapbox, no Google Maps, no Leaflet, no paid tile keys.
 - Plain CSS in `src/app/globals.css` (CSS variables for the palette). No Tailwind, CSS-in-JS or UI kits.
-- **Google sign-in**: OAuth 2 authorization code with PKCE in plain route handlers under `src/app/api/auth`, no auth library. Scope is read-only (`calendar.events.readonly`); never ask for write scopes without asking the owner. The session lives in an AES-GCM sealed, HTTP-only cookie (`src/lib/session.ts`).
+- **Google sign-in**: OAuth 2 authorization code with PKCE in plain route handlers under `src/app/api/auth`, no auth library. Scopes are read-only (`calendar.events.readonly`, `calendar.calendarlist.readonly`); never ask for write scopes without asking the owner. The session lives in an AES-GCM sealed, HTTP-only cookie (`src/lib/session.ts`).
 - **Geocoding**: Photon (photon.komoot.io), free, OpenStreetMap data. Server side only, cached, at most 3 requests at a time. No paid geocoders.
 - **Supabase** is the planned data store (step 3). Not installed yet; do not add it before then.
 - npm is the package manager. Commit `package-lock.json`.

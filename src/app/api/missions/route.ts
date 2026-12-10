@@ -30,7 +30,7 @@ export async function GET(request: NextRequest) {
   try {
     const session = await freshSession(cfg, stored);
     const page = await upcomingEvents(session.access, DAYS);
-    const events = page.items.map((i) => parseEvent(i, page.timeZone)).filter((e) => e !== null);
+    const events = page.items.map((i) => parseEvent(i.item, page.timeZone, i.calendar, i.source)).filter((e) => e !== null);
     const places = await geocodeAll(events.map((e) => e.location));
 
     const missions = [];

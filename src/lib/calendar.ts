@@ -26,6 +26,7 @@ export interface CalendarEvent {
   end: string;
   category: MissionCategory;
   with?: string;
+  calendar?: string;
 }
 
 function localParts(iso: string, timeZone: string): { date: string; time: string } {
@@ -63,7 +64,7 @@ function initials(title: string): string {
 }
 
 /** Reads one item from the Calendar API, or null for events the map should skip. */
-export function parseEvent(item: unknown, timeZone: string): CalendarEvent | null {
+export function parseEvent(item: unknown, timeZone: string, calendar = "", source = 0): CalendarEvent | null {
   if (!isObj(item) || item.status === "cancelled") return null;
   if (SKIPPED_TYPES.has(str(item, "eventType") ?? "")) return null;
   const id = str(item, "id");
@@ -84,7 +85,8 @@ export function parseEvent(item: unknown, timeZone: string): CalendarEvent | nul
     allDay || item.eventType === "focusTime" ? "other" : others.length > 0 ? "main" : "side";
 
   return {
-    id,
+    // Event ids are only unique within a calendar.
+    id: source ? `${source}:${id}` : id,
     title: str(item, "summary")?.trim() || "(No title)",
     description: plainText(str(item, "description") ?? ""),
     location: str(item, "location")?.trim() ?? "",
@@ -95,6 +97,7 @@ export function parseEvent(item: unknown, timeZone: string): CalendarEvent | nul
     end: e.time,
     category,
     with: names.length > 3 ? `${names.slice(0, 3).join(", ")} +${names.length - 3}` : names.join(", ") || undefined,
+    calendar: calendar || undefined,
   };
 }
 
@@ -117,6 +120,7 @@ export function toMission(ev: CalendarEvent, coords: [number, number]): Mission 
     description: ev.description,
     coords,
     url: ev.url,
+    calendar: ev.calendar,
   };
 }
 

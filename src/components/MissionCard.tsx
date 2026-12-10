@@ -40,6 +40,7 @@ export function MissionCard({ ref, mission: m, isDestination, onToggleDestinatio
           {m.summary && <p className="sum">{m.summary}</p>}
           <p className="meta">
             <span className="t">{formatWhen(m)}</span>
+            {m.calendar && <span className="cal"> · {m.calendar}</span>}
             <br />
             {m.place}
             {m.address && (

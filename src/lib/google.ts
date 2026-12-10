@@ -6,11 +6,14 @@ import { randomToken, sha256B64url } from "@/lib/session";
 const AUTH_URL = "https://accounts.google.com/o/oauth2/v2/auth";
 const TOKEN_URL = "https://oauth2.googleapis.com/token";
 const REVOKE_URL = "https://oauth2.googleapis.com/revoke";
-const EVENTS_URL = "https://www.googleapis.com/calendar/v3/calendars/primary/events";
+const API = "https://www.googleapis.com/calendar/v3";
+const MAX_CALENDARS = 15;
 
 /** Read-only access to event details; the app never writes to the calendar. */
 export const CALENDAR_SCOPE = "https://www.googleapis.com/auth/calendar.events.readonly";
-const SCOPES = ["openid", "email", "profile", CALENDAR_SCOPE].join(" ");
+/** Read-only list of the user's calendars, to include shared and subscribed ones. */
+const CALENDAR_LIST_SCOPE = "https://www.googleapis.com/auth/calendar.calendarlist.readonly";
+const SCOPES = ["openid", "email", "profile", CALENDAR_SCOPE, CALENDAR_LIST_SCOPE].join(" ");
 
 export const CALLBACK_PATH = "/api/auth/callback/google";
 export const SESSION_COOKIE = "mm_session";
@@ -167,12 +170,61 @@ export async function revoke(token: string): Promise<void> {
 
 // ----- calendar -----
 
-export interface CalendarPage {
-  timeZone: string;
-  items: unknown[];
+export interface CalendarItem {
+  /** Name of the calendar the event came from; empty for the primary calendar. */
+  calendar: string;
+  /** Position of that calendar in the list, 0 for the primary one. */
+  source: number;
+  item: unknown;
 }
 
-/** Upcoming events on the primary calendar, recurring events expanded, in start order. */
+export interface CalendarPage {
+  timeZone: string;
+  items: CalendarItem[];
+}
+
+interface CalendarRef {
+  id: string;
+  name: string;
+  primary: boolean;
+  timeZone?: string;
+}
+
+async function getJson(url: string, access: string): Promise<Json> {
+  const res = await fetch(url, { headers: { Authorization: `Bearer ${access}` }, cache: "no-store" });
+  if (res.status === 401) throw new GoogleAuthError("unauthorized");
+  if (!res.ok) throw new Error(`Calendar API returned ${res.status} for ${url.split("?")[0]}`);
+  const json: unknown = await res.json();
+  if (!isObj(json)) throw new Error("Calendar API returned an unexpected body");
+  return json;
+}
+
+/** The calendars ticked in the user's Google Calendar sidebar. Sessions from before the
+ *  calendar-list permission was added fall back to the primary calendar alone. */
+async function shownCalendars(access: string): Promise<CalendarRef[]> {
+  let json: Json;
+  try {
+    json = await getJson(`${API}/users/me/calendarList?minAccessRole=reader&maxResults=250`, access);
+  } catch (err) {
+    if (err instanceof GoogleAuthError) throw err;
+    return [{ id: "primary", name: "", primary: true }];
+  }
+  const items = Array.isArray(json.items) ? json.items.filter(isObj) : [];
+  const shown = items
+    .filter((c) => c.primary === true || (c.selected === true && c.hidden !== true))
+    .map((c) => ({
+      id: str(c, "id") ?? "",
+      name: str(c, "summaryOverride") ?? str(c, "summary") ?? "",
+      primary: c.primary === true,
+      timeZone: str(c, "timeZone"),
+    }))
+    .filter((c) => c.id);
+  shown.sort((a, b) => Number(b.primary) - Number(a.primary));
+  return shown.length > 0 ? shown.slice(0, MAX_CALENDARS) : [{ id: "primary", name: "", primary: true }];
+}
+
+/** Upcoming events from every shown calendar, recurring events expanded, in start order.
+ *  An event that sits on two calendars (an invite copied to a shared one) appears once. */
 export async function upcomingEvents(access: string, days: number): Promise<CalendarPage> {
   const now = new Date();
   const params = new URLSearchParams({
@@ -182,16 +234,38 @@ export async function upcomingEvents(access: string, days: number): Promise<Cale
     orderBy: "startTime",
     maxResults: "100",
   });
-  const res = await fetch(`${EVENTS_URL}?${params}`, {
-    headers: { Authorization: `Bearer ${access}` },
-    cache: "no-store",
-  });
-  if (res.status === 401) throw new GoogleAuthError("unauthorized");
-  if (!res.ok) throw new Error(`Calendar API returned ${res.status}`);
-  const json: unknown = await res.json();
-  if (!isObj(json)) throw new Error("Calendar API returned an unexpected body");
-  return {
-    timeZone: str(json, "timeZone") ?? "UTC",
-    items: Array.isArray(json.items) ? json.items : [],
-  };
+  const calendars = await shownCalendars(access);
+  const pages = await Promise.all(
+    calendars.map(async (cal) => {
+      try {
+        return { cal, json: await getJson(`${API}/calendars/${encodeURIComponent(cal.id)}/events?${params}`, access) };
+      } catch (err) {
+        // One broken subscribed calendar shouldn't hide all the others.
+        if (err instanceof GoogleAuthError || cal.primary) throw err;
+        return { cal, json: {} };
+      }
+    }),
+  );
+
+  const primary = pages.find((p) => p.cal.primary);
+  const timeZone = (primary && str(primary.json, "timeZone")) ?? primary?.cal.timeZone ?? "UTC";
+  const seen = new Set<string>();
+  const items: CalendarItem[] = [];
+  for (const [source, { cal, json }] of pages.entries()) {
+    for (const item of Array.isArray(json.items) ? json.items : []) {
+      if (!isObj(item)) continue;
+      const start = isObj(item.start) ? (str(item.start, "dateTime") ?? str(item.start, "date") ?? "") : "";
+      const key = `${str(item, "iCalUID") ?? str(item, "id")}|${start}`;
+      if (seen.has(key)) continue;
+      seen.add(key);
+      items.push({ calendar: cal.primary ? "" : cal.name, source, item });
+    }
+  }
+  items.sort((a, b) => startMs(a.item) - startMs(b.item));
+  return { timeZone, items };
+}
+
+function startMs(item: unknown): number {
+  const start = isObj(item) && isObj(item.start) ? item.start : {};
+  return Date.parse(str(start, "dateTime") ?? str(start, "date") ?? "") || 0;
 }

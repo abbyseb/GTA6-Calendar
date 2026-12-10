@@ -24,7 +24,9 @@ The app asks Google for read-only access to your calendar events. You need your 
    - Audience: **External**.
    - Contact email: your email. Agree and **Create**.
 4. **Audience → Test users → Add users**: add the Google account whose calendar you want to see. While the app is in Testing, only these accounts can sign in.
-5. **Data Access → Add or remove scopes**: tick `openid`, `.../auth/userinfo.email`, `.../auth/userinfo.profile`, and paste `https://www.googleapis.com/auth/calendar.events.readonly` under "Manually add scopes". **Update**, then **Save**.
+5. **Data Access → Add or remove scopes**: tick `openid`, `.../auth/userinfo.email`, `.../auth/userinfo.profile`, and paste these two under "Manually add scopes", one per line:
+   `https://www.googleapis.com/auth/calendar.events.readonly`
+   `https://www.googleapis.com/auth/calendar.calendarlist.readonly` **Update**, then **Save**.
 6. **Clients → Create client**:
    - Application type: **Web application**, name: `Mission Map`.
    - Authorized JavaScript origins: `http://localhost:3000`
@@ -46,7 +48,7 @@ While the Google app is in Testing, Google ends the sign-in after 7 days; press 
 
 ### How events become missions
 
-- Events come from your primary calendar, from now to 30 days ahead. Cancelled events, events you declined, working-location and out-of-office entries are skipped.
+- Events come from every calendar ticked in your Google Calendar sidebar (your own, shared ones, and Outlook or iCloud calendars subscribed in Google), from now to 30 days ahead. An event that appears on two calendars shows once. Google refreshes subscribed outside calendars only every few hours, so their new events show up late. Cancelled events, events you declined, working-location and out-of-office entries are skipped.
 - Each location is looked up with [Photon](https://photon.komoot.io), a free OpenStreetMap geocoder. Video-call links and events without a location are listed under **No location** in the sidebar.
 - Events with other guests are main missions, events on your own are side missions, and all-day events and focus time go under Other.
 - The map frames your main cluster of events, so a single trip far away doesn't zoom out to the whole country. With no placed events it shows Sydney.

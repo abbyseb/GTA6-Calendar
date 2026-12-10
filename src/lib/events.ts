@@ -27,6 +27,8 @@ export interface Mission {
   allDay?: boolean;
   /** Link to the event itself in Google Calendar, for real events. */
   url?: string;
+  /** Name of a non-primary calendar the event came from. */
+  calendar?: string;
 }
 
 /** A calendar event with no location the map can show. */
