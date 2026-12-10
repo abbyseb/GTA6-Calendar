@@ -10,7 +10,7 @@ export type MissionsResponse =
   | { status: "error"; message: string };
 
 /** Event types that describe the user's day rather than somewhere to go. */
-const SKIPPED_TYPES = new Set(["workingLocation", "outOfOffice"]);
+const SKIPPED_TYPES = new Set(["workingLocation", "outOfOffice", "birthday"]);
 
 const CATEGORY_ICON: Record<MissionCategory, IconKey> = { main: "star", side: "flag", other: "dots" };
 

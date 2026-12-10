@@ -8,6 +8,9 @@ const TOKEN_URL = "https://oauth2.googleapis.com/token";
 const REVOKE_URL = "https://oauth2.googleapis.com/revoke";
 const API = "https://www.googleapis.com/calendar/v3";
 const MAX_CALENDARS = 15;
+/** Public holiday and contacts' birthday calendars: never somewhere to go, so they'd only
+ *  fill the "No location" list. */
+const NO_PLACE_CALENDAR = /#(holiday|contacts)@group\.v\.calendar\.google\.com$/;
 
 /** Read-only access to event details; the app never writes to the calendar. */
 export const CALENDAR_SCOPE = "https://www.googleapis.com/auth/calendar.events.readonly";
@@ -218,7 +221,7 @@ async function shownCalendars(access: string): Promise<CalendarRef[]> {
       primary: c.primary === true,
       timeZone: str(c, "timeZone"),
     }))
-    .filter((c) => c.id);
+    .filter((c) => c.id && !NO_PLACE_CALENDAR.test(c.id));
   shown.sort((a, b) => Number(b.primary) - Number(a.primary));
   return shown.length > 0 ? shown.slice(0, MAX_CALENDARS) : [{ id: "primary", name: "", primary: true }];
 }

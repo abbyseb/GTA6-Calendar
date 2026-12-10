@@ -48,7 +48,7 @@ While the Google app is in Testing, Google ends the sign-in after 7 days; press 
 
 ### How events become missions
 
-- Events come from every calendar ticked in your Google Calendar sidebar (your own, shared ones, and Outlook or iCloud calendars subscribed in Google), from now to 30 days ahead. An event that appears on two calendars shows once. Google refreshes subscribed outside calendars only every few hours, so their new events show up late. Cancelled events, events you declined, working-location and out-of-office entries are skipped.
+- Events come from every calendar ticked in your Google Calendar sidebar (your own, shared ones, and Outlook or iCloud calendars subscribed in Google), from now to 30 days ahead. An event that appears on two calendars shows once. Public holiday and birthday calendars are left out, since they never have a place. Google refreshes subscribed outside calendars only every few hours, so their new events show up late. Cancelled events, events you declined, birthdays, working-location and out-of-office entries are skipped. 
 - Each location is looked up with [Photon](https://photon.komoot.io), a free OpenStreetMap geocoder. Video-call links and events without a location are listed under **No location** in the sidebar.
 - Events with other guests are main missions, events on your own are side missions, and all-day events and focus time go under Other.
 - The map frames your main cluster of events, so a single trip far away doesn't zoom out to the whole country. With no placed events it shows Sydney.
