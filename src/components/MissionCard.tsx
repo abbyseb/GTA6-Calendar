@@ -1,0 +1,72 @@
+"use client";
+
+import type { Ref } from "react";
+import { CATEGORY_LABEL, type Mission } from "@/lib/events";
+import { formatDate, formatTime, googleCalendarUrl } from "@/lib/format";
+import { Icon } from "./icons";
+
+interface Props {
+  ref: Ref<HTMLElement>;
+  mission: Mission | null;
+  isDestination: boolean;
+  onToggleDestination: () => void;
+  onClose: () => void;
+  onPointerEnter: () => void;
+  onPointerLeave: () => void;
+}
+
+/** The dark HUD card shown beside a pin on hover or click. */
+export function MissionCard({ ref, mission: m, isDestination, onToggleDestination, onClose, onPointerEnter, onPointerLeave }: Props) {
+  return (
+    <article
+      ref={ref}
+      className={`card ${m ? "show" : ""}`}
+      role="dialog"
+      aria-label={m?.title ?? "Mission"}
+      aria-hidden={!m}
+      onPointerEnter={onPointerEnter}
+      onPointerLeave={onPointerLeave}
+    >
+      {m && (
+        <>
+          <button className="x" aria-label="Close" onClick={onClose}>
+            ×
+          </button>
+          <header>
+            <span className="badge">{m.icon ? <Icon name={m.icon} strokeWidth={2.2} /> : m.initials}</span>
+            <h3 className="cap">{m.title}</h3>
+            <span className={`kind cap ${m.category !== "main" ? "muted" : ""}`}>{CATEGORY_LABEL[m.category]}</span>
+          </header>
+          <p className="sum">{m.summary}</p>
+          <p className="meta">
+            <span className="t">
+              {formatDate(m.date)} · {formatTime(m.start)}–{formatTime(m.end)}
+            </span>
+            <br />
+            {m.place}
+            {m.address && (
+              <>
+                <br />
+                {m.address}
+              </>
+            )}
+          </p>
+          {m.with && <p className="with">+ with {m.with}</p>}
+          {m.description && (
+            <div className="desc" tabIndex={0}>
+              {m.description}
+            </div>
+          )}
+          <div className="btns">
+            <button className={isDestination ? "on" : ""} onClick={onToggleDestination}>
+              {isDestination ? "Remove destination" : "Set destination"}
+            </button>
+            <a href={googleCalendarUrl(m)} target="_blank" rel="noopener noreferrer">
+              Open in Google Calendar
+            </a>
+          </div>
+        </>
+      )}
+    </article>
+  );
+}

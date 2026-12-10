@@ -1,0 +1,37 @@
+import type { Mission } from "./events";
+
+export function formatTime(t: string): string {
+  const [h24, m] = t.split(":").map(Number);
+  const ap = h24 >= 12 ? "pm" : "am";
+  const h = h24 % 12 || 12;
+  return `${h}${m ? ":" + String(m).padStart(2, "0") : ""} ${ap}`;
+}
+
+export function formatDate(d: string): string {
+  const [y, m, dd] = d.split("-").map(Number);
+  return new Date(y, m - 1, dd)
+    .toLocaleDateString("en-AU", { weekday: "short", day: "numeric", month: "short" });
+}
+
+/** A Google Calendar link that opens the event's details as a new event template. */
+export function googleCalendarUrl(e: Mission): string {
+  const stamp = (t: string) => e.date.replace(/-/g, "") + "T" + t.replace(":", "") + "00";
+  const params = new URLSearchParams({
+    action: "TEMPLATE",
+    text: e.title,
+    dates: `${stamp(e.start)}/${stamp(e.end)}`,
+    details: e.summary + (e.description ? "\n\n" + e.description : ""),
+    location: [e.place, e.address].filter(Boolean).join(", "),
+  });
+  return "https://calendar.google.com/calendar/render?" + params.toString();
+}
+
+/** Straight-line distance in km between two [lng, lat] points. */
+export function distanceKm(a: [number, number], b: [number, number]): number {
+  const R = 6371;
+  const rad = (x: number) => (x * Math.PI) / 180;
+  const dLat = rad(b[1] - a[1]);
+  const dLng = rad(b[0] - a[0]);
+  const s = Math.sin(dLat / 2) ** 2 + Math.cos(rad(a[1])) * Math.cos(rad(b[1])) * Math.sin(dLng / 2) ** 2;
+  return 2 * R * Math.asin(Math.sqrt(s));
+}

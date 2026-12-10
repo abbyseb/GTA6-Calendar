@@ -1,0 +1,159 @@
+/* Game-HUD look: dark city map, hot pink accent, near-black translucent panels,
+   Barlow Condensed caps for titles and Barlow for body text. */
+:root {
+  --pink: #ff4fa3;
+  --pink-deep: #3a2030;
+  --hud: rgba(22, 22, 27, 0.94);
+  --hud-2: #2b2b33;
+  --ink: #f1f1f4;
+  --muted: #a3a3ae;
+  --land: #1b1d22;
+  --top-h: 42px;
+  --display: var(--font-display), "Arial Narrow", sans-serif;
+  --body: var(--font-body), system-ui, sans-serif;
+  color-scheme: dark;
+}
+
+* { box-sizing: border-box; min-width: 0; }
+html, body { height: 100%; margin: 0; }
+body { background: var(--land); color: var(--ink); font: 15px/1.45 var(--body); overflow: hidden; }
+button, a { font: inherit; color: inherit; }
+:focus-visible { outline: 2px solid var(--pink); outline-offset: 2px; }
+.cap { font-family: var(--display); font-weight: 700; text-transform: uppercase; letter-spacing: 0.02em; }
+.pink { color: var(--pink); }
+
+.app { position: fixed; inset: 0; }
+.map-wrap { position: absolute; inset: var(--top-h) 0 0; }
+.map { width: 100%; height: 100%; }
+.map-loading { position: fixed; inset: 0; display: grid; place-items: center; color: var(--muted); font-size: 20px; }
+
+/* ---------- top bar ---------- */
+.top {
+  position: absolute; inset: 0 0 auto; height: var(--top-h); z-index: 20;
+  display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; padding: 0 14px;
+  background: linear-gradient(#141418, rgba(20, 20, 24, 0.82));
+  font-family: var(--display); font-weight: 700; font-size: 17px;
+}
+.top .tab { color: var(--pink); text-transform: uppercase; border-bottom: 2px solid var(--pink); padding: 0 6px 2px; }
+.top .ctr { justify-self: end; display: flex; gap: 14px; align-items: center; font-variant-numeric: tabular-nums; }
+.top .wp { color: var(--pink); font-size: 15px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 38vw; }
+
+/* ---------- pins (MapLibre markers) ---------- */
+.pin {
+  width: 36px; height: 46px; padding: 0; border: 0; background: none; cursor: pointer;
+  filter: drop-shadow(0 3px 3px rgba(0, 0, 0, 0.5));
+}
+.pin svg { width: 100%; height: 100%; display: block; overflow: visible; transition: transform 0.12s; transform-origin: 50% 100%; }
+.pin-ini { font: 700 12.5px var(--display); }
+.pin.on { z-index: 3; }
+.pin.on svg { transform: scale(1.18); }
+.pin.dest::after {
+  content: ""; position: absolute; left: 50%; bottom: -6px; width: 34px; height: 12px; margin-left: -17px;
+  border: 2px solid var(--pink); border-radius: 50%; animation: pulse 1.6s infinite;
+}
+@keyframes pulse { 50% { transform: scale(1.4); opacity: 0.3; } }
+.home-marker { width: 26px; height: 26px; pointer-events: none; }
+.home-marker svg { width: 100%; height: 100%; display: block; }
+
+/* ---------- sidebar ---------- */
+.side {
+  position: absolute; left: 12px; top: calc(var(--top-h) + 12px); z-index: 15; width: 220px;
+  background: var(--hud); border-radius: 4px; box-shadow: 0 8px 24px rgba(0, 0, 0, 0.4);
+  max-height: calc(100% - 140px); overflow: auto;
+}
+.cat { display: flex; align-items: center; gap: 10px; width: 100%; padding: 11px 12px; border: 0; background: none; cursor: pointer; text-align: left; font-size: 15px; }
+.cat:hover { background: var(--hud-2); }
+.cat svg { width: 15px; height: 15px; flex: none; }
+.cat .n { margin-left: auto; color: var(--pink); font-variant-numeric: tabular-nums; }
+.list { margin: 0; padding: 0 0 6px; list-style: none; }
+.list button {
+  display: block; width: 100%; padding: 7px 12px 7px 37px; border: 0; background: none; text-align: left; cursor: pointer;
+  color: #d4d4da; font-size: 14px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.list button:hover, .list button.on { background: var(--hud-2); color: #fff; }
+.list small { display: block; color: var(--muted); font-size: 12px; }
+.add {
+  display: block; margin: 4px 12px 12px; width: 30px; height: 30px; border: 0; border-radius: 3px;
+  background: var(--pink); color: #111; font-size: 22px; line-height: 1; cursor: pointer;
+}
+.sidebtn { display: none; }
+
+/* ---------- control hints ---------- */
+.keys { position: absolute; right: 14px; bottom: 34px; z-index: 15; display: grid; gap: 7px; justify-items: end; }
+.keys button {
+  display: flex; align-items: center; gap: 8px; border: 0; background: none; cursor: pointer; padding: 2px 0;
+  color: #fff; font-size: 16px; text-shadow: 0 0 3px #000, 0 0 6px #000;
+}
+.keys kbd {
+  display: inline-grid; place-items: center; width: 20px; height: 20px; border-radius: 50%;
+  background: #fff; color: #141418; border: 1.5px solid #141418; font: 700 11px var(--body); text-shadow: none;
+}
+.keys .act kbd { background: var(--pink); }
+.street {
+  position: absolute; left: 12px; bottom: 28px; z-index: 15; padding: 4px 10px; border-radius: 2px;
+  background: rgba(20, 20, 24, 0.8); color: #5fe08a; font-size: 18px;
+}
+.note { position: absolute; left: 12px; bottom: 6px; z-index: 15; font-size: 11px; color: var(--muted); }
+.maplibregl-ctrl-attrib { background: rgba(20, 20, 24, 0.7) !important; color: var(--muted); }
+.maplibregl-ctrl-attrib a { color: var(--muted); }
+.maplibregl-ctrl-attrib-button { filter: invert(1); }
+
+/* ---------- mission card ---------- */
+.card {
+  position: fixed; z-index: 30; width: 340px; background: var(--hud); border-radius: 4px; padding: 14px;
+  box-shadow: 0 14px 40px rgba(0, 0, 0, 0.55);
+  opacity: 0; pointer-events: none; transform: translateY(4px); transition: opacity 0.14s, transform 0.14s;
+}
+.card.show { opacity: 1; pointer-events: auto; transform: none; }
+.card header { display: flex; align-items: center; gap: 10px; margin-bottom: 9px; }
+.badge {
+  flex: none; display: grid; place-items: center; width: 26px; height: 26px; border-radius: 3px;
+  background: var(--pink-deep); color: var(--pink); border: 1.5px solid var(--pink); font: 700 12px var(--display);
+}
+.badge svg { width: 15px; height: 15px; }
+.card h3 { margin: 0; font-size: 22px; line-height: 1.05; }
+.kind { margin-left: auto; align-self: flex-start; font-size: 12px; color: var(--pink); white-space: nowrap; }
+.kind.muted { color: var(--muted); }
+.sum { margin: 0 0 8px; font-size: 15px; line-height: 1.35; }
+.meta { margin: 0; color: var(--muted); font-size: 13px; line-height: 1.5; }
+.meta .t { white-space: nowrap; }
+.with { margin: 3px 0 0; color: var(--pink); font-size: 13px; }
+.desc {
+  margin: 10px 0 0; max-height: 96px; overflow: auto; padding: 9px 6px 0 0; font-size: 13px; line-height: 1.5;
+  color: #cfcfd6; border-top: 1px solid #3a3a44; white-space: pre-line; overflow-wrap: anywhere;
+}
+.btns { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
+.btns > * {
+  display: inline-flex; align-items: center; justify-content: center; min-height: 34px; padding: 6px 11px;
+  border: 0; border-radius: 2px; background: #fff; color: #141418;
+  font: 700 13px var(--display); text-transform: uppercase; text-decoration: none; cursor: pointer; white-space: nowrap;
+}
+.btns > *:hover, .btns .on { background: var(--pink); }
+.x { display: none; }
+
+/* ---------- phones ---------- */
+@media (max-width: 700px) {
+  .side { display: none; width: min(260px, calc(100% - 24px)); }
+  .side.open { display: block; }
+  .sidebtn {
+    display: flex; position: absolute; left: 12px; top: calc(var(--top-h) + 10px); z-index: 16; gap: 8px; align-items: center;
+    border: 0; border-radius: 3px; background: var(--hud); padding: 9px 12px; cursor: pointer; font-size: 15px;
+  }
+  .top { padding: 0 10px; }
+  .top .wp { display: none; }
+  .top .ctr span { white-space: nowrap; }
+  .keys { bottom: 48px; }
+  .keys .opt { display: none; }
+  .street { bottom: 30px; font-size: 15px; }
+  .card { left: 8px !important; right: 8px; top: auto !important; bottom: 8px; width: auto; max-height: 62vh; overflow: auto; }
+  .x {
+    display: block; position: absolute; right: 6px; top: 6px; width: 36px; height: 36px; border: 0; background: none;
+    color: var(--muted); font-size: 22px; cursor: pointer;
+  }
+  .card .kind { margin-right: 30px; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .pin.dest::after { animation: none; }
+  .card, .pin svg { transition: none; }
+}
