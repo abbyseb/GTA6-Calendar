@@ -2,7 +2,7 @@
 
 import type { Ref } from "react";
 import { CATEGORY_LABEL, type Mission } from "@/lib/events";
-import { formatDate, formatTime, googleCalendarUrl } from "@/lib/format";
+import { formatWhen, googleCalendarUrl } from "@/lib/format";
 import { Icon } from "./icons";
 
 interface Props {
@@ -37,11 +37,9 @@ export function MissionCard({ ref, mission: m, isDestination, onToggleDestinatio
             <h3 className="cap">{m.title}</h3>
             <span className={`kind cap ${m.category !== "main" ? "muted" : ""}`}>{CATEGORY_LABEL[m.category]}</span>
           </header>
-          <p className="sum">{m.summary}</p>
+          {m.summary && <p className="sum">{m.summary}</p>}
           <p className="meta">
-            <span className="t">
-              {formatDate(m.date)} · {formatTime(m.start)}–{formatTime(m.end)}
-            </span>
+            <span className="t">{formatWhen(m)}</span>
             <br />
             {m.place}
             {m.address && (
