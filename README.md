@@ -15,7 +15,7 @@ Open http://localhost:3000. Without the Google settings below it runs in demo mo
 
 ## Google sign-in setup
 
-The app asks Google for read-only access to your calendar events. You need your own OAuth client from Google Cloud (free).
+The app asks Google for access to your calendar events (to show them, and to save missions you create) and a read-only list of your calendars. You need your own OAuth client from Google Cloud (free).
 
 1. Go to [console.cloud.google.com](https://console.cloud.google.com) and create a project, for example "Mission Map".
 2. Open **APIs & Services → Library**, search for **Google Calendar API** and click **Enable**.
@@ -25,7 +25,7 @@ The app asks Google for read-only access to your calendar events. You need your 
    - Contact email: your email. Agree and **Create**.
 4. **Audience → Test users → Add users**: add the Google account whose calendar you want to see. While the app is in Testing, only these accounts can sign in.
 5. **Data Access → Add or remove scopes**: tick `openid`, `.../auth/userinfo.email`, `.../auth/userinfo.profile`, and paste these two under "Manually add scopes", one per line:
-   `https://www.googleapis.com/auth/calendar.events.readonly`
+   `https://www.googleapis.com/auth/calendar.events`
    `https://www.googleapis.com/auth/calendar.calendarlist.readonly` **Update**, then **Save**.
 6. **Clients → Create client**:
    - Application type: **Web application**, name: `Mission Map`.
@@ -54,17 +54,29 @@ While the Google app is in Testing, Google ends the sign-in after 7 days; press 
 - The map frames your main cluster of events, so a single trip far away doesn't zoom out to the whole country. With no placed events it shows Sydney.
 - Signing out (G) clears the session cookie and revokes the app's access in your Google account.
 
+### Creating missions
+
+Press **N** (or the **+** in the sidebar) when signed in.
+
+- **Mission, type, date and time**: saved as an event in the calendar you pick (only calendars you can edit are offered). Main or Side sets the pin colour; it's stored on the event, so it sticks even with no guests.
+- **Place**: search an address or venue, or press **Pick on map** and click the spot. Drag the dashed pin to fine-tune. The exact spot is saved with the event, so it lands where you put it. Leave it empty and the event goes under **No location**.
+- **Tag people**: type a name to pick someone from your recent events, or type any email address. Tagged people become guests on the Google event. With **Email them an invite** ticked, the form shows exactly who will get an email from Google before it sends.
+- **Who'll appreciate this?**: optional. Shows on the card as "+♥ Maya will appreciate this", with your own wording and a reason if you like. It's stored privately on your copy of the event, so guests never see it. For events made in Google Calendar, a description line like `♥ Maya` does the same.
+
+If you signed in before creating missions existed, the form asks you to sign in again so Google can grant the new permission.
+
 ## Controls
 
 | Key | Action |
 | --- | --- |
 | Hover / click a pin | Open the mission card |
+| N | New mission |
 | P | Add location (coming soon) |
 | R | Recenter on the city |
 | V | Toggle 3D view |
 | T | Tour the main missions |
 | G | Sign in with Google / sign out |
-| Esc | Close the card or stop the tour |
+| Esc | Close the card or new-mission panel, or stop the tour |
 
 ## How it's built
 
