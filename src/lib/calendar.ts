@@ -88,7 +88,8 @@ export function parseEvent(item: unknown, timeZone: string, calendar = "", sourc
     // Event ids are only unique within a calendar.
     id: source ? `${source}:${id}` : id,
     title: str(item, "summary")?.trim() || "(No title)",
-    description: plainText(str(item, "description") ?? ""),
+    // Events Gmail adds (flights, bookings) carry only Google's "open the Calendar app" notice.
+    description: item.eventType === "fromGmail" ? "" : plainText(str(item, "description") ?? ""),
     location: str(item, "location")?.trim() ?? "",
     url: str(item, "htmlLink"),
     allDay,
