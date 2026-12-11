@@ -86,6 +86,8 @@ button, a { font: inherit; color: inherit; }
 .keys button, .keys a {
   display: flex; text-decoration: none; align-items: center; gap: 8px; border: 0; background: none; cursor: pointer; padding: 2px 0;
   color: #fff; font-size: 16px; text-shadow: 0 0 3px #000, 0 0 6px #000;
+  /* Buttons drop the inherited uppercase on their own; the sign-in link must match them. */
+  text-transform: none;
 }
 .keys kbd {
   display: inline-grid; place-items: center; width: 20px; height: 20px; border-radius: 50%;
@@ -231,7 +233,8 @@ button, a { font: inherit; color: inherit; }
   .top { padding: 0 10px; }
   .top .wp { display: none; }
   .top .ctr span { white-space: nowrap; }
-  .keys { bottom: 48px; }
+  .keys { bottom: 48px; gap: 2px; }
+  .keys button, .keys a { min-height: 40px; }
   .keys .opt { display: none; }
   .street { bottom: 30px; font-size: 15px; }
   .card { left: 8px !important; right: 8px; top: auto !important; bottom: 8px; width: auto; max-height: 62vh; overflow: auto; }
