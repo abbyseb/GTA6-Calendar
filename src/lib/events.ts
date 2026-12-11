@@ -1,5 +1,4 @@
-// Sample events for the first version of the map. Later these come from the
-// user's Google Calendar, geocoded from each event's location field.
+// Mission types, and the sample events shown in demo mode when nobody is signed in.
 
 export type MissionCategory = "main" | "side" | "other";
 
@@ -21,9 +20,40 @@ export interface Mission {
   place: string;
   address: string;
   with?: string;
+  /** Who the mission is for, shown as a "+♥ Maya will appreciate this" line. */
+  appreciate?: Appreciation;
   description: string;
   /** [longitude, latitude] */
   coords: [number, number];
+  /** All-day events have no meaningful start and end time. */
+  allDay?: boolean;
+  /** Link to the event itself in Google Calendar, for real events. */
+  url?: string;
+  /** Name of a non-primary calendar the event came from. */
+  calendar?: string;
+}
+
+/** A calendar event with no location the map can show. */
+export interface UnplacedMission {
+  id: string;
+  title: string;
+  date: string;
+  start: string;
+  allDay?: boolean;
+  url?: string;
+}
+
+export interface Appreciation {
+  name: string;
+  /** The line as shown, "Maya will appreciate this" unless the user reworded it. */
+  line: string;
+  why?: string;
+}
+
+/** Someone the user has had events with, offered when tagging people on a new mission. */
+export interface Person {
+  name: string;
+  email: string;
 }
 
 /** Where "you" start from: Sydney CBD (Martin Place). */
@@ -60,6 +90,7 @@ export const MISSIONS: Mission[] = [
     place: "Little Fig Kitchen",
     address: "Crown Street, Surry Hills",
     with: "Maya",
+    appreciate: { name: "Maya", line: "Maya will appreciate this", why: "She's been waiting to show someone her portfolio." },
     coords: [151.2130, -33.8850],
     description: "Booked under Maya. Outdoor table if the weather holds.",
   },

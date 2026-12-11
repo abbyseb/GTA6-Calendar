@@ -13,8 +13,15 @@ export function formatDate(d: string): string {
     .toLocaleDateString("en-AU", { weekday: "short", day: "numeric", month: "short" });
 }
 
-/** A Google Calendar link that opens the event's details as a new event template. */
+/** "Thu 11 Dec · 9 am–10:30 am", or "Thu 11 Dec · All day". */
+export function formatWhen(e: Pick<Mission, "date" | "start" | "end" | "allDay">, withEnd = true): string {
+  if (e.allDay) return `${formatDate(e.date)} · All day`;
+  return `${formatDate(e.date)} · ${formatTime(e.start)}${withEnd ? "–" + formatTime(e.end) : ""}`;
+}
+
+/** The event itself for real events; for sample events, a new-event template with its details. */
 export function googleCalendarUrl(e: Mission): string {
+  if (e.url) return e.url;
   const stamp = (t: string) => e.date.replace(/-/g, "") + "T" + t.replace(":", "") + "00";
   const params = new URLSearchParams({
     action: "TEMPLATE",
@@ -34,4 +41,10 @@ export function distanceKm(a: [number, number], b: [number, number]): number {
   const dLng = rad(b[0] - a[0]);
   const s = Math.sin(dLat / 2) ** 2 + Math.cos(rad(a[1])) * Math.cos(rad(b[1])) * Math.sin(dLng / 2) ** 2;
   return 2 * R * Math.asin(Math.sqrt(s));
+}
+
+/** Up to two capital initials for a person's badge: "Maya Lee" → "ML". */
+export function initialsOf(name: string): string {
+  const words = name.match(/[\p{L}\p{N}]+/gu) ?? [];
+  return words.slice(0, 2).map((w) => w.charAt(0).toUpperCase()).join("") || "?";
 }

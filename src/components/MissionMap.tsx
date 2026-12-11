@@ -4,21 +4,46 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { GeoJSONSource, Map as MapLibreMap, Marker } from "maplibre-gl";
 import "maplibre-gl/dist/maplibre-gl.css";
 
-import { CATEGORIES, CITY_VIEW, HOME, MISSIONS, type MissionCategory } from "@/lib/events";
-import { distanceKm, formatDate, formatTime } from "@/lib/format";
+import { focusBounds, isMissionsResponse, type MissionsResponse } from "@/lib/calendar";
+import { isPlacesResponse, type PlaceHit } from "@/lib/geocode";
+import type { CreateResponse } from "@/lib/newMission";
+import { CATEGORIES, CITY_VIEW, HOME, MISSIONS, type Mission, type MissionCategory } from "@/lib/events";
+import { distanceKm, formatWhen } from "@/lib/format";
 import { missionMapStyle, ROUTE_COLOR } from "@/lib/mapStyle";
 import { Icon } from "./icons";
 import { MissionCard } from "./MissionCard";
-import { HOME_SVG, pinSvg } from "./pin";
+import { NewMissionForm } from "./NewMissionForm";
+import { DRAFT_SVG, HOME_SVG, pinSvg } from "./pin";
 
 const TOUR_MS = 3600;
 const HIDE_DELAY_MS = 220;
-const MAIN = MISSIONS.filter((m) => m.category === "main");
-const byId = (id: string) => MISSIONS.find((m) => m.id === id);
+const NOTICE_MS = 3200;
+const SIDEBAR_W = 232;
+
+const AUTH_ERRORS: Record<string, string> = {
+  access_denied: "Sign-in cancelled",
+  calendar_scope_denied: "Tick the calendar box on Google's screen to show your events",
+  not_configured: "Google sign-in isn't set up yet (see README)",
+};
+
+/** Reads a failed Google sign-in (?auth_error=...) once, and tidies it out of the URL. */
+function takeAuthError(): string {
+  const url = new URL(window.location.href);
+  const err = url.searchParams.get("auth_error");
+  if (!err) return "";
+  url.searchParams.delete("auth_error");
+  window.history.replaceState(null, "", url.pathname + url.search + url.hash);
+  return AUTH_ERRORS[err] ?? "Google sign-in failed. Try again.";
+}
+
+/** Room left for the sidebar when framing the map, so pins don't sit under it. */
+const sidePad = () => (window.innerWidth > 700 ? SIDEBAR_W : 0);
 
 export default function MissionMap() {
   const containerRef = useRef<HTMLDivElement>(null);
   const mapRef = useRef<MapLibreMap | null>(null);
+  const libRef = useRef<typeof import("maplibre-gl") | null>(null);
+  const homeMarkerRef = useRef<Marker | null>(null);
   const markersRef = useRef<Map<string, Marker>>(new Map());
   const cardRef = useRef<HTMLElement>(null);
   const hideTimer = useRef<number>(0);
@@ -34,9 +59,59 @@ export default function MissionMap() {
   const [street, setStreet] = useState("");
   const [clock, setClock] = useState("--:--");
   const [notice, setNotice] = useState("");
+  const [mapReady, setMapReady] = useState(false);
+  const [data, setData] = useState<MissionsResponse | null>(null);
+  const [loadKey, setLoadKey] = useState(0);
+  const [here, setHere] = useState<[number, number] | null>(null);
+  const [unplacedOpen, setUnplacedOpen] = useState(false);
+  const [composing, setComposing] = useState(false);
+  const [picking, setPicking] = useState(false);
+  const [draftPlace, setDraftPlace] = useState<PlaceHit | null>(null);
+  const [placeBusy, setPlaceBusy] = useState(false);
+  const draftMarkerRef = useRef<Marker | null>(null);
+  /** Set while the user is choosing a spot for a new mission; the map's click handler calls it. */
+  const pickRef = useRef<((at: [number, number]) => void) | null>(null);
 
+  const signedIn = data?.status === "ok";
+  // Sample events only when signed out; a signed-in user never sees made-up events.
+  const missions = useMemo<Mission[]>(
+    () => (data?.status === "ok" ? data.missions : data?.status === "demo" ? MISSIONS : []),
+    [data],
+  );
+  const unplaced = data?.status === "ok" ? data.unplaced : [];
+  const byId = useCallback((id: string) => missions.find((m) => m.id === id), [missions]);
   const selected = selectedId ? byId(selectedId) ?? null : null;
   const dest = destId ? byId(destId) ?? null : null;
+  // Demo mode starts from Martin Place; a real user starts from where they are, if they share it.
+  const origin = signedIn ? here : data?.status === "demo" ? HOME : null;
+  const tourList = useMemo(() => {
+    const main = missions.filter((m) => m.category === "main");
+    return main.length > 0 ? main : missions;
+  }, [missions]);
+  const bounds = useMemo(() => (signedIn ? focusBounds(missions.map((m) => m.coords)) : null), [signedIn, missions]);
+
+  const flash = useCallback((text: string) => {
+    setNotice(text);
+    window.setTimeout(() => setNotice((n) => (n === text ? "" : n)), NOTICE_MS);
+  }, []);
+  const signInRef = useRef<HTMLAnchorElement>(null);
+
+  // ----- load the signed-in user's events, or demo mode -----
+  useEffect(() => {
+    const ctrl = new AbortController();
+    fetch("/api/missions", { signal: ctrl.signal, cache: "no-store" })
+      .then((r) => r.json())
+      .then((body: unknown) => {
+        if (!isMissionsResponse(body)) return setData({ status: "error", message: "Couldn't load your calendar" });
+        setData(body);
+        const message = takeAuthError() || (body.status === "demo" ? body.notice : "");
+        if (message) flash(message);
+      })
+      .catch(() => {
+        if (!ctrl.signal.aborted) setData({ status: "error", message: "Couldn't load your calendar" });
+      });
+    return () => ctrl.abort();
+  }, [loadKey, flash]);
 
   // ----- card placement: beside the pin on desktop, bottom sheet on phones -----
   const placeCard = useCallback(() => {
@@ -76,7 +151,7 @@ export default function MissionMap() {
     setSelectedId(null);
   }, []);
 
-  // Latest "pinned" value for the marker handlers, which are attached once.
+  // Latest "pinned" value for the marker handlers, which are attached when the pins are made.
   const pinnedRef = useRef(false);
   useEffect(() => {
     pinnedRef.current = pinned;
@@ -90,32 +165,50 @@ export default function MissionMap() {
   }, []);
 
   const flyToMission = useCallback(
-    (id: string) => {
-      const m = byId(id);
+    (m: Mission) => {
       const map = mapRef.current;
-      if (!m || !map) return;
-      const sidebar = window.innerWidth > 700 ? 232 : 0;
+      if (!map) return;
       map.flyTo({
         center: m.coords,
         zoom: Math.max(map.getZoom(), 14.2),
-        padding: { left: sidebar, top: 0, right: 0, bottom: 0 },
+        padding: { left: sidePad(), top: 0, right: 0, bottom: 0 },
         duration: 1200,
         essential: false,
       });
-      openCard(id, true);
+      openCard(m.id, true);
     },
     [openCard],
   );
 
-  // ----- map setup (once; openCard and scheduleHide are stable) -----
+  /** Frames the user's events, or the city for demo mode and empty calendars. */
+  const frame = useCallback(
+    (duration: number) => {
+      const map = mapRef.current;
+      if (!map) return;
+      if (bounds) {
+        map.fitBounds(bounds, {
+          padding: { top: 70, bottom: 70, left: sidePad() + 50, right: 90 },
+          maxZoom: 14,
+          pitch: 0,
+          bearing: 0,
+          duration,
+        });
+      } else {
+        map.flyTo({ center: CITY_VIEW.center, zoom: CITY_VIEW.zoom, pitch: 0, bearing: 0, duration });
+      }
+    },
+    [bounds],
+  );
+
+  // ----- map setup, once per mount -----
   useEffect(() => {
     let cancelled = false;
     let map: MapLibreMap | null = null;
-    const markers = markersRef.current;
 
     (async () => {
       const maplibre = await import("maplibre-gl");
       if (cancelled || !containerRef.current) return;
+      libRef.current = maplibre;
       maplibre.setWorkerUrl(new URL(`/maplibre-gl-worker.mjs?v=${maplibre.getVersion()}`, window.location.href).href);
 
       map = new maplibre.Map({
@@ -134,6 +227,7 @@ export default function MissionMap() {
         "bottom-right",
       );
       mapRef.current = map;
+      setMapReady(true);
 
       map.on("load", () => {
         map!.addSource("route", { type: "geojson", data: { type: "FeatureCollection", features: [] } });
@@ -170,35 +264,8 @@ export default function MissionMap() {
       map.on("moveend", readStreet);
       map.on("idle", readStreet);
 
-      // "You are here" marker.
-      const home = document.createElement("div");
-      home.className = "home-marker";
-      home.innerHTML = HOME_SVG;
-      new maplibre.Marker({ element: home }).setLngLat(HOME).addTo(map);
-
-      // Mission pins.
-      for (const m of MISSIONS) {
-        const el = document.createElement("button");
-        el.type = "button";
-        el.className = `pin pin-${m.category}`;
-        el.setAttribute("aria-label", m.title);
-        el.innerHTML = pinSvg(m);
-        el.addEventListener("pointerenter", (ev) => {
-          if (ev.pointerType === "mouse" && !pinnedRef.current) openCard(m.id);
-        });
-        el.addEventListener("pointerleave", (ev) => {
-          if (ev.pointerType === "mouse" && !pinnedRef.current) scheduleHide();
-        });
-        el.addEventListener("click", (ev) => {
-          ev.stopPropagation();
-          setTouring(false);
-          openCard(m.id, true);
-        });
-        const marker = new maplibre.Marker({ element: el, anchor: "bottom" }).setLngLat(m.coords).addTo(map);
-        markers.set(m.id, marker);
-      }
-
-      map.on("click", () => {
+      map.on("click", (ev) => {
+        if (pickRef.current) return pickRef.current([ev.lngLat.lng, ev.lngLat.lat]);
         setPinned(false);
         setSelectedId(null);
       });
@@ -206,11 +273,66 @@ export default function MissionMap() {
 
     return () => {
       cancelled = true;
-      markers.clear();
       map?.remove();
       mapRef.current = null;
+      homeMarkerRef.current = null;
+      setMapReady(false);
     };
-  }, [openCard, scheduleHide]);
+  }, []);
+
+  // ----- mission pins, replaced whenever the set of missions changes -----
+  useEffect(() => {
+    const map = mapRef.current;
+    const maplibre = libRef.current;
+    if (!mapReady || !map || !maplibre) return;
+    const markers = markersRef.current;
+    for (const m of missions) {
+      const el = document.createElement("button");
+      el.type = "button";
+      el.className = `pin pin-${m.category}`;
+      el.setAttribute("aria-label", m.title);
+      el.innerHTML = pinSvg(m);
+      el.addEventListener("pointerenter", (ev) => {
+        if (ev.pointerType === "mouse" && !pinnedRef.current) openCard(m.id);
+      });
+      el.addEventListener("pointerleave", (ev) => {
+        if (ev.pointerType === "mouse" && !pinnedRef.current) scheduleHide();
+      });
+      el.addEventListener("click", (ev) => {
+        ev.stopPropagation();
+        setTouring(false);
+        openCard(m.id, true);
+      });
+      markers.set(m.id, new maplibre.Marker({ element: el, anchor: "bottom" }).setLngLat(m.coords).addTo(map));
+    }
+    return () => {
+      markers.forEach((marker) => marker.remove());
+      markers.clear();
+    };
+  }, [mapReady, missions, openCard, scheduleHide]);
+
+  // ----- frame the events once they arrive -----
+  useEffect(() => {
+    if (mapReady && data) frame(1000);
+  }, [mapReady, data, frame]);
+
+  // ----- "you are here" marker -----
+  useEffect(() => {
+    const map = mapRef.current;
+    const maplibre = libRef.current;
+    if (!mapReady || !map || !maplibre) return;
+    if (!origin) {
+      homeMarkerRef.current?.remove();
+      return;
+    }
+    if (!homeMarkerRef.current) {
+      const el = document.createElement("div");
+      el.className = "home-marker";
+      el.innerHTML = HOME_SVG;
+      homeMarkerRef.current = new maplibre.Marker({ element: el });
+    }
+    homeMarkerRef.current.setLngLat(origin).addTo(map);
+  }, [mapReady, origin]);
 
   // ----- highlight the active and destination pins -----
   useEffect(() => {
@@ -219,7 +341,7 @@ export default function MissionMap() {
       el.classList.toggle("on", id === selectedId);
       el.classList.toggle("dest", id === destId);
     });
-  }, [selectedId, destId]);
+  }, [selectedId, destId, missions]);
 
   // ----- destination route (straight line for now; real routing comes later) -----
   useEffect(() => {
@@ -229,14 +351,29 @@ export default function MissionMap() {
       if (!src) return;
       src.setData({
         type: "FeatureCollection",
-        features: dest
-          ? [{ type: "Feature", properties: {}, geometry: { type: "LineString", coordinates: [HOME, dest.coords] } }]
-          : [],
+        features:
+          dest && origin
+            ? [{ type: "Feature", properties: {}, geometry: { type: "LineString", coordinates: [origin, dest.coords] } }]
+            : [],
       });
     };
     if (map?.isStyleLoaded()) apply();
     else map?.once("load", apply);
-  }, [dest]);
+  }, [dest, origin]);
+
+  const toggleDestination = useCallback(
+    (m: Mission) => {
+      if (destId === m.id) return setDestId(null);
+      setDestId(m.id);
+      if (!signedIn || here || !("geolocation" in navigator)) return;
+      navigator.geolocation.getCurrentPosition(
+        (pos) => setHere([pos.coords.longitude, pos.coords.latitude]),
+        () => flash("Share your location to draw the route"),
+        { maximumAge: 300_000, timeout: 10_000 },
+      );
+    },
+    [destId, signedIn, here, flash],
+  );
 
   // ----- 3D view -----
   useEffect(() => {
@@ -245,30 +382,141 @@ export default function MissionMap() {
 
   // ----- tour through main missions -----
   useEffect(() => {
-    if (!touring) return;
+    if (!touring || tourList.length === 0) return;
     let i = 0;
     const step = () => {
-      const m = MAIN[i % MAIN.length];
+      const m = tourList[i % tourList.length];
       i += 1;
-      setTourIndex(((i - 1) % MAIN.length) + 1);
-      flyToMission(m.id);
+      setTourIndex(((i - 1) % tourList.length) + 1);
+      flyToMission(m);
     };
     step();
     const t = window.setInterval(step, TOUR_MS);
     return () => window.clearInterval(t);
-  }, [touring, flyToMission]);
+  }, [touring, tourList, flyToMission]);
 
   const recenter = useCallback(() => {
     setTouring(false);
     closeCard();
     setIs3d(false);
-    mapRef.current?.flyTo({ center: CITY_VIEW.center, zoom: CITY_VIEW.zoom, pitch: 0, bearing: 0, duration: 1000 });
-  }, [closeCard]);
+    frame(1000);
+  }, [closeCard, frame]);
 
-  const comingSoon = useCallback(() => {
-    setNotice("Add a place is coming next");
-    window.setTimeout(() => setNotice(""), 2200);
+  const comingSoon = useCallback(() => flash("Saved places are coming next"), [flash]);
+
+  // ----- new missions -----
+  const startMission = useCallback(() => {
+    if (data?.status !== "ok") {
+      return flash(data?.status === "demo" && data.configured ? "Sign in with Google (G) to create missions" : "Sign in to create missions");
+    }
+    setTouring(false);
+    closeCard();
+    setSideOpen(false);
+    setComposing(true);
+  }, [data, flash, closeCard]);
+
+  const stopMission = useCallback(() => {
+    setComposing(false);
+    setPicking(false);
+    setDraftPlace(null);
   }, []);
+
+  /** Names the spot the user clicked or dragged to, keeping the exact point even if no name is found. */
+  const placeAt = useCallback(async (at: [number, number]) => {
+    const bare: PlaceHit = { place: "Dropped pin", address: `${at[1].toFixed(5)}, ${at[0].toFixed(5)}`, coords: at };
+    setDraftPlace(bare);
+    setPlaceBusy(true);
+    try {
+      const r = await fetch(`/api/places?at=1&lon=${at[0]}&lat=${at[1]}`);
+      const body: unknown = await r.json();
+      const hit = isPlacesResponse(body) && body.status === "ok" ? body.places[0] : undefined;
+      // A later click may have moved the pin while this lookup was out.
+      if (hit) setDraftPlace((cur) => (cur && cur.coords === at ? hit : cur));
+    } catch {
+      // The bare pin still saves; it just has no street name.
+    } finally {
+      setPlaceBusy(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    pickRef.current = picking
+      ? (at) => {
+          setPicking(false);
+          void placeAt(at);
+        }
+      : null;
+    const canvas = mapRef.current?.getCanvas();
+    if (canvas) canvas.style.cursor = picking ? "crosshair" : "";
+  }, [picking, placeAt]);
+
+  // Draft pin for the new mission's place; drag it to fine-tune.
+  useEffect(() => {
+    const map = mapRef.current;
+    const maplibre = libRef.current;
+    if (!mapReady || !map || !maplibre) return;
+    if (!composing || !draftPlace) {
+      draftMarkerRef.current?.remove();
+      return;
+    }
+    if (!draftMarkerRef.current) {
+      const el = document.createElement("div");
+      el.className = "draft-pin";
+      el.innerHTML = DRAFT_SVG;
+      const marker = new maplibre.Marker({ element: el, anchor: "bottom", draggable: true });
+      marker.on("dragend", () => {
+        const p = marker.getLngLat();
+        void placeAt([p.lng, p.lat]);
+      });
+      draftMarkerRef.current = marker;
+    }
+    draftMarkerRef.current.setLngLat(draftPlace.coords).addTo(map);
+    const pad = window.innerWidth > 700 ? { left: sidePad(), right: 420, top: 60, bottom: 60 } : { left: 0, right: 0, top: 60, bottom: window.innerHeight * 0.5 };
+    if (!map.getBounds().contains(draftPlace.coords)) map.easeTo({ center: draftPlace.coords, padding: pad, duration: 700 });
+  }, [mapReady, composing, draftPlace, placeAt]);
+
+  const nearCentre = useCallback((): [number, number] | null => {
+    const c = mapRef.current?.getCenter();
+    return c ? [c.lng, c.lat] : null;
+  }, []);
+
+  const missionSaved = useCallback(
+    (res: Extract<CreateResponse, { status: "ok" }>) => {
+      stopMission();
+      setData((d) => {
+        if (d?.status !== "ok") return d;
+        const byTime = (a: { date: string; start: string }, b: { date: string; start: string }) =>
+          (a.date + a.start).localeCompare(b.date + b.start);
+        return {
+          ...d,
+          missions: res.mission ? [...d.missions, res.mission].sort(byTime) : d.missions,
+          unplaced: res.unplaced ? [...d.unplaced, res.unplaced].sort(byTime) : d.unplaced,
+        };
+      });
+      const sent = res.invited ? ` · ${res.invited === 1 ? "invite" : `${res.invited} invites`} sent` : "";
+      flash(`Saved to Google Calendar${sent}${res.mission ? "" : " · no place, so it's under No location"}`);
+      if (res.mission) {
+        const m = res.mission;
+        setOpenCats((o) => ({ ...o, [m.category]: true }));
+        // Wait a frame so the new pin exists before the card is placed beside it.
+        window.requestAnimationFrame(() => flyToMission(m));
+      }
+    },
+    [stopMission, flash, flyToMission],
+  );
+
+  const account = useCallback(async () => {
+    if (!data) return;
+    if (data.status === "demo" && !data.configured) return flash(AUTH_ERRORS.not_configured);
+    if (data.status !== "ok") return signInRef.current?.click();
+    setTouring(false);
+    closeCard();
+    setDestId(null);
+    setHere(null);
+    await fetch("/api/auth/signout", { method: "POST" }).catch(() => undefined);
+    setData(null);
+    setLoadKey((k) => k + 1);
+  }, [data, flash, closeCard]);
 
   // ----- keyboard shortcuts -----
   useEffect(() => {
@@ -276,16 +524,25 @@ export default function MissionMap() {
       if ((e.target as HTMLElement).closest("input,textarea,select") || e.metaKey || e.ctrlKey || e.altKey) return;
       const k = e.key.toLowerCase();
       if (k === "escape") {
+        if (picking) return setPicking(false);
+        if (composing) return stopMission();
         setTouring(false);
         closeCard();
-      } else if (k === "r") recenter();
+      } else if (composing) return;
+      else if (k === "n") {
+        // Otherwise the "n" lands in the title box that the panel focuses on opening.
+        e.preventDefault();
+        startMission();
+      }
+      else if (k === "r") recenter();
       else if (k === "t") setTouring((t) => !t);
       else if (k === "v") setIs3d((v) => !v);
       else if (k === "p") comingSoon();
+      else if (k === "g") void account();
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [closeCard, recenter, comingSoon]);
+  }, [closeCard, recenter, comingSoon, account, picking, composing, stopMission, startMission]);
 
   // ----- clock -----
   useEffect(() => {
@@ -296,21 +553,35 @@ export default function MissionMap() {
   }, []);
 
   const grouped = useMemo(
-    () => CATEGORIES.map((c) => ({ ...c, items: MISSIONS.filter((m) => m.category === c.key) })),
-    [],
+    () => CATEGORIES.map((c) => ({ ...c, items: missions.filter((m) => m.category === c.key) })),
+    [missions],
   );
 
-  const waypoint = dest ? `Waypoint: ${dest.title} · ${distanceKm(HOME, dest.coords).toFixed(1)} km` : notice;
+  const waypoint = notice
+    ? notice
+    : dest
+      ? `Waypoint: ${dest.title}${origin ? ` · ${distanceKm(origin, dest.coords).toFixed(1)} km` : ""}`
+      : "";
+
+  const status =
+    data === null
+      ? "Loading missions…"
+      : data.status === "ok"
+        ? `${data.user.name || data.user.email} · Google Calendar · next ${data.days} days` +
+          (missions.length === 0 ? " · no events with a place yet" : "")
+        : data.status === "error"
+          ? data.message
+          : "Sample events · Sydney · Dec 2026";
 
   return (
-    <div className="app">
+    <div className={`app ${composing ? "composing" : ""}`}>
       <header className="top">
         <span className="clock">{clock}</span>
         <span className="tab">Map</span>
         <span className="ctr">
           <span className="wp">{waypoint}</span>
           <span>
-            {touring ? tourIndex : 0} / {MAIN.length}
+            {touring ? tourIndex : 0} / {tourList.length}
           </span>
         </span>
       </header>
@@ -339,14 +610,12 @@ export default function MissionMap() {
                       className={m.id === selectedId ? "on" : ""}
                       onClick={() => {
                         setTouring(false);
-                        flyToMission(m.id);
+                        flyToMission(m);
                         if (window.innerWidth <= 700) setSideOpen(false);
                       }}
                     >
                       {m.title}
-                      <small>
-                        {formatDate(m.date)} · {formatTime(m.start)}
-                      </small>
+                      <small>{formatWhen(m, false)}</small>
                     </button>
                   </li>
                 ))}
@@ -354,18 +623,42 @@ export default function MissionMap() {
             )}
           </div>
         ))}
-        <button className="add" onClick={comingSoon} title="Add a place (coming soon)" aria-label="Add a place">
+        {unplaced.length > 0 && (
+          <div>
+            <button className="cat cap" aria-expanded={unplacedOpen} onClick={() => setUnplacedOpen((o) => !o)}>
+              <Icon name="clock" />
+              No location
+              <span className="n">{unplaced.length}</span>
+            </button>
+            {unplacedOpen && (
+              <ul className="list">
+                {unplaced.map((u) => (
+                  <li key={u.id}>
+                    <a href={u.url} target="_blank" rel="noopener noreferrer" title="Open in Google Calendar">
+                      {u.title}
+                      <small>{formatWhen({ ...u, end: u.start }, false)}</small>
+                    </a>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </div>
+        )}
+        <button className="add" onClick={startMission} title="New mission (N)" aria-label="New mission">
           +
         </button>
       </nav>
       {!sideOpen && (
         <button className="sidebtn cap" aria-expanded={false} onClick={() => setSideOpen(true)}>
-          Missions <span className="pink">{MISSIONS.length}</span>
+          Missions <span className="pink">{missions.length}</span>
         </button>
       )}
 
       <div className="keys cap">
-        <button className="opt" onClick={comingSoon} title="Add a place (coming soon)">
+        <button onClick={startMission}>
+          New mission <kbd>N</kbd>
+        </button>
+        <button className="opt" onClick={comingSoon} title="Saved places (coming soon)">
           Add location <kbd>P</kbd>
         </button>
         <button onClick={recenter}>
@@ -377,16 +670,54 @@ export default function MissionMap() {
         <button className={touring ? "act" : ""} onClick={() => setTouring((t) => !t)}>
           {touring ? "Stop tour" : "Tour"} <kbd>T</kbd>
         </button>
+        {signedIn ? (
+          <button onClick={() => void account()}>
+            Sign out <kbd>G</kbd>
+          </button>
+        ) : data?.status === "demo" && data.configured ? (
+          // A plain link: sign-in is a full-page trip to Google and back.
+          <a ref={signInRef} href="/api/auth/signin">
+            Sign in with Google <kbd>G</kbd>
+          </a>
+        ) : (
+          <button onClick={() => void account()} disabled={!data || data.status === "error"}>
+            Sign in with Google <kbd>G</kbd>
+          </button>
+        )}
       </div>
 
       {street && <div className="street cap">{street}</div>}
-      <div className="note">Sample events · Sydney · Dec 2026</div>
+      <div className="note" role="status">
+        {status}
+      </div>
+
+      {picking && (
+        <div className="picking cap" role="status">
+          Click the map to set the place <kbd>Esc</kbd>
+        </div>
+      )}
+
+      {composing && data?.status === "ok" && (
+        <NewMissionForm
+          calendars={data.calendars}
+          people={data.people}
+          canWrite={data.canWrite}
+          place={draftPlace}
+          placeBusy={placeBusy}
+          hidden={picking}
+          onPlace={setDraftPlace}
+          onPickOnMap={() => setPicking(true)}
+          near={nearCentre}
+          onSaved={missionSaved}
+          onClose={stopMission}
+        />
+      )}
 
       <MissionCard
         ref={cardRef}
         mission={selected}
         isDestination={!!selected && selected.id === destId}
-        onToggleDestination={() => selected && setDestId((d) => (d === selected.id ? null : selected.id))}
+        onToggleDestination={() => selected && toggleDestination(selected)}
         onClose={closeCard}
         onPointerEnter={() => window.clearTimeout(hideTimer.current)}
         onPointerLeave={() => {
