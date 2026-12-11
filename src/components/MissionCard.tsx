@@ -2,7 +2,7 @@
 
 import type { Ref } from "react";
 import { CATEGORY_LABEL, type Mission } from "@/lib/events";
-import { formatWhen, googleCalendarUrl } from "@/lib/format";
+import { formatWhen, googleCalendarUrl, initialsOf } from "@/lib/format";
 import { Icon } from "./icons";
 
 interface Props {
@@ -37,6 +37,20 @@ export function MissionCard({ ref, mission: m, isDestination, onToggleDestinatio
             <h3 className="cap">{m.title}</h3>
             <span className={`kind cap ${m.category !== "main" ? "muted" : ""}`}>{CATEGORY_LABEL[m.category]}</span>
           </header>
+          {m.appreciate && (
+            <div className="appr-wrap">
+              <p className="appr">
+                <span className="appr-ini" aria-hidden="true">
+                  {initialsOf(m.appreciate.name)}
+                </span>
+                <span className="heart" aria-hidden="true">
+                  +♥
+                </span>
+                {m.appreciate.line}
+              </p>
+              {m.appreciate.why && <p className="why">{m.appreciate.why}</p>}
+            </div>
+          )}
           {m.summary && <p className="sum">{m.summary}</p>}
           <p className="meta">
             <span className="t">{formatWhen(m)}</span>

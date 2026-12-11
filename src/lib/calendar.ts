@@ -1,12 +1,23 @@
 // Turns Google Calendar events into missions, and picks the part of the map to show.
 
-import type { IconKey, Mission, MissionCategory, UnplacedMission } from "@/lib/events";
-import { isObj, str, type Json } from "@/lib/google";
+import type { Appreciation, IconKey, Mission, MissionCategory, Person, UnplacedMission } from "@/lib/events";
+import { isObj, str, type Json, type WritableCalendar } from "@/lib/google";
+import { readMissionProps } from "@/lib/newMission";
 import { distanceKm } from "@/lib/format";
 
 export type MissionsResponse =
   | { status: "demo"; configured: boolean; notice?: string }
-  | { status: "ok"; user: { name: string; email: string }; missions: Mission[]; unplaced: UnplacedMission[]; days: number }
+  | {
+      status: "ok";
+      user: { name: string; email: string };
+      missions: Mission[];
+      unplaced: UnplacedMission[];
+      days: number;
+      /** False until the user signs in again with permission to add events. */
+      canWrite: boolean;
+      calendars: WritableCalendar[];
+      people: Person[];
+    }
   | { status: "error"; message: string };
 
 /** Event types that describe the user's day rather than somewhere to go. */
@@ -26,6 +37,9 @@ export interface CalendarEvent {
   end: string;
   category: MissionCategory;
   with?: string;
+  appreciate?: Appreciation;
+  /** Exact spot saved by Mission Map, so the event needs no geocoding. */
+  coords?: [number, number];
   calendar?: string;
 }
 
@@ -81,15 +95,17 @@ export function parseEvent(item: unknown, timeZone: string, calendar = "", sourc
   const allDay = !!str(start, "date");
   const s = allDay ? { date: str(start, "date") ?? "", time: "00:00" } : localParts(str(start, "dateTime") ?? "", timeZone);
   const e = allDay ? { time: "23:59" } : localParts(str(end, "dateTime") ?? "", timeZone);
+  // Events Gmail adds (flights, bookings) carry only Google's "open the Calendar app" notice.
+  const description = item.eventType === "fromGmail" ? "" : plainText(str(item, "description") ?? "");
+  const saved = readMissionProps(item, description);
   const category: MissionCategory =
-    allDay || item.eventType === "focusTime" ? "other" : others.length > 0 ? "main" : "side";
+    saved.category ?? (allDay || item.eventType === "focusTime" ? "other" : others.length > 0 ? "main" : "side");
 
   return {
     // Event ids are only unique within a calendar.
     id: source ? `${source}:${id}` : id,
     title: str(item, "summary")?.trim() || "(No title)",
-    // Events Gmail adds (flights, bookings) carry only Google's "open the Calendar app" notice.
-    description: item.eventType === "fromGmail" ? "" : plainText(str(item, "description") ?? ""),
+    description,
     location: str(item, "location")?.trim() ?? "",
     url: str(item, "htmlLink"),
     allDay,
@@ -98,8 +114,32 @@ export function parseEvent(item: unknown, timeZone: string, calendar = "", sourc
     end: e.time,
     category,
     with: names.length > 3 ? `${names.slice(0, 3).join(", ")} +${names.length - 3}` : names.join(", ") || undefined,
+    appreciate: saved.appreciate,
+    coords: saved.coords,
     calendar: calendar || undefined,
   };
+}
+
+const MAX_PEOPLE = 60;
+
+/** Guests from the user's events, most frequent first: the people they'd likely tag next. */
+export function peopleFrom(items: unknown[]): Person[] {
+  const seen = new Map<string, Person & { n: number }>();
+  for (const item of items) {
+    const attendees = isObj(item) && Array.isArray(item.attendees) ? item.attendees.filter(isObj) : [];
+    for (const a of attendees) {
+      const email = str(a, "email")?.toLowerCase();
+      // Rooms and group calendars have addresses too, but nobody reads their invites.
+      if (!email || a.self === true || a.resource === true || email.endsWith("calendar.google.com")) continue;
+      const prev = seen.get(email);
+      const name = str(a, "displayName") ?? prev?.name ?? "";
+      seen.set(email, { email, name, n: (prev?.n ?? 0) + 1 });
+    }
+  }
+  return [...seen.values()]
+    .sort((a, b) => b.n - a.n || (a.name || a.email).localeCompare(b.name || b.email))
+    .slice(0, MAX_PEOPLE)
+    .map(({ name, email }) => ({ name, email }));
 }
 
 export function toMission(ev: CalendarEvent, coords: [number, number]): Mission {
@@ -118,6 +158,7 @@ export function toMission(ev: CalendarEvent, coords: [number, number]): Mission 
     place: place.trim(),
     address: rest.join(",").trim(),
     with: ev.with,
+    appreciate: ev.appreciate,
     description: ev.description,
     coords,
     url: ev.url,
@@ -152,6 +193,15 @@ export function focusBounds(points: [number, number][], radiusKm = 60): [[number
 export function isMissionsResponse(v: unknown): v is MissionsResponse {
   if (!isObj(v)) return false;
   if (v.status === "demo") return typeof v.configured === "boolean";
-  if (v.status === "ok") return isObj(v.user) && Array.isArray(v.missions) && Array.isArray(v.unplaced);
+  if (v.status === "ok") {
+    return (
+      isObj(v.user) &&
+      Array.isArray(v.missions) &&
+      Array.isArray(v.unplaced) &&
+      typeof v.canWrite === "boolean" &&
+      Array.isArray(v.calendars) &&
+      Array.isArray(v.people)
+    );
+  }
   return v.status === "error" && typeof v.message === "string";
 }

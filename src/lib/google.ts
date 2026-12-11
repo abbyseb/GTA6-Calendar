@@ -12,8 +12,9 @@ const MAX_CALENDARS = 15;
  *  fill the "No location" list. */
 const NO_PLACE_CALENDAR = /#(holiday|contacts)@group\.v\.calendar\.google\.com$/;
 
-/** Read-only access to event details; the app never writes to the calendar. */
-export const CALENDAR_SCOPE = "https://www.googleapis.com/auth/calendar.events.readonly";
+/** Read and write events, so missions made in the app land in Google Calendar.
+ *  Narrower than the full calendar scope: it can't create, delete or share calendars. */
+export const CALENDAR_SCOPE = "https://www.googleapis.com/auth/calendar.events";
 /** Read-only list of the user's calendars, to include shared and subscribed ones. */
 const CALENDAR_LIST_SCOPE = "https://www.googleapis.com/auth/calendar.calendarlist.readonly";
 const SCOPES = ["openid", "email", "profile", CALENDAR_SCOPE, CALENDAR_LIST_SCOPE].join(" ");
@@ -50,6 +51,8 @@ export interface Session {
   /** Access token expiry, epoch ms. */
   expires: number;
   refresh?: string;
+  /** False for sessions signed in when the app could only read events. */
+  canWrite?: boolean;
 }
 
 export interface OAuthState {
@@ -144,6 +147,7 @@ export async function finishSignIn(cfg: AuthConfig, code: string, verifier: stri
     access,
     expires: Date.now() + (Number(t.expires_in) || 3600) * 1000,
     refresh: str(t, "refresh_token"),
+    canWrite: true,
   };
 }
 
@@ -181,9 +185,18 @@ export interface CalendarItem {
   item: unknown;
 }
 
+/** A calendar the user can add events to. */
+export interface WritableCalendar {
+  id: string;
+  name: string;
+  primary: boolean;
+  timeZone: string;
+}
+
 export interface CalendarPage {
   timeZone: string;
   items: CalendarItem[];
+  writable: WritableCalendar[];
 }
 
 interface CalendarRef {
@@ -191,6 +204,8 @@ interface CalendarRef {
   name: string;
   primary: boolean;
   timeZone?: string;
+  shown: boolean;
+  writable: boolean;
 }
 
 async function getJson(url: string, access: string): Promise<Json> {
@@ -202,28 +217,44 @@ async function getJson(url: string, access: string): Promise<Json> {
   return json;
 }
 
-/** The calendars ticked in the user's Google Calendar sidebar. Sessions from before the
- *  calendar-list permission was added fall back to the primary calendar alone. */
-async function shownCalendars(access: string): Promise<CalendarRef[]> {
+const PRIMARY_ONLY: CalendarRef = { id: "primary", name: "", primary: true, shown: true, writable: true };
+
+/** Every calendar in the user's list. Sessions from before the calendar-list permission
+ *  was added fall back to the primary calendar alone. */
+async function calendarList(access: string): Promise<CalendarRef[]> {
   let json: Json;
   try {
     json = await getJson(`${API}/users/me/calendarList?minAccessRole=reader&maxResults=250`, access);
   } catch (err) {
     if (err instanceof GoogleAuthError) throw err;
-    return [{ id: "primary", name: "", primary: true }];
+    return [PRIMARY_ONLY];
   }
   const items = Array.isArray(json.items) ? json.items.filter(isObj) : [];
-  const shown = items
-    .filter((c) => c.primary === true || (c.selected === true && c.hidden !== true))
+  const all = items
     .map((c) => ({
       id: str(c, "id") ?? "",
       name: str(c, "summaryOverride") ?? str(c, "summary") ?? "",
       primary: c.primary === true,
       timeZone: str(c, "timeZone"),
+      shown: c.primary === true || (c.selected === true && c.hidden !== true),
+      writable: c.accessRole === "owner" || c.accessRole === "writer",
     }))
     .filter((c) => c.id && !NO_PLACE_CALENDAR.test(c.id));
-  shown.sort((a, b) => Number(b.primary) - Number(a.primary));
-  return shown.length > 0 ? shown.slice(0, MAX_CALENDARS) : [{ id: "primary", name: "", primary: true }];
+  all.sort((a, b) => Number(b.primary) - Number(a.primary));
+  return all.length > 0 ? all : [PRIMARY_ONLY];
+}
+
+/** The calendars ticked in the user's Google Calendar sidebar. */
+function shownCalendars(all: CalendarRef[]): CalendarRef[] {
+  const shown = all.filter((c) => c.shown);
+  return shown.length > 0 ? shown.slice(0, MAX_CALENDARS) : [PRIMARY_ONLY];
+}
+
+/** Shown calendars the user may add events to, primary first. */
+function writableCalendars(all: CalendarRef[], fallbackZone: string): WritableCalendar[] {
+  return all
+    .filter((c) => c.shown && c.writable)
+    .map((c) => ({ id: c.id, name: c.name, primary: c.primary, timeZone: c.timeZone ?? fallbackZone }));
 }
 
 /** Upcoming events from every shown calendar, recurring events expanded, in start order.
@@ -237,7 +268,8 @@ export async function upcomingEvents(access: string, days: number): Promise<Cale
     orderBy: "startTime",
     maxResults: "100",
   });
-  const calendars = await shownCalendars(access);
+  const all = await calendarList(access);
+  const calendars = shownCalendars(all);
   const pages = await Promise.all(
     calendars.map(async (cal) => {
       try {
@@ -265,7 +297,42 @@ export async function upcomingEvents(access: string, days: number): Promise<Cale
     }
   }
   items.sort((a, b) => startMs(a.item) - startMs(b.item));
-  return { timeZone, items };
+  return { timeZone, items, writable: writableCalendars(all, timeZone) };
+}
+
+/** The writable calendar with this id, or null if the user can't add events to it. */
+export async function writableCalendar(access: string, id: string): Promise<WritableCalendar | null> {
+  const all = await calendarList(access);
+  const primary = all.find((c) => c.primary);
+  const fallbackZone = primary?.timeZone ?? "UTC";
+  return writableCalendars(all, fallbackZone).find((c) => c.id === id) ?? null;
+}
+
+export class CalendarWriteError extends Error {
+  constructor(
+    message: string,
+    readonly status: number,
+  ) {
+    super(message);
+  }
+}
+
+/** Inserts an event and returns Google's copy of it. With notify, Google emails each guest an invite. */
+export async function insertEvent(access: string, calendarId: string, event: Json, notify: boolean): Promise<Json> {
+  const params = new URLSearchParams({ sendUpdates: notify ? "all" : "none" });
+  const res = await fetch(`${API}/calendars/${encodeURIComponent(calendarId)}/events?${params}`, {
+    method: "POST",
+    headers: { Authorization: `Bearer ${access}`, "Content-Type": "application/json" },
+    body: JSON.stringify(event),
+    cache: "no-store",
+  });
+  if (res.status === 401) throw new GoogleAuthError("unauthorized");
+  const json: unknown = await res.json().catch(() => null);
+  if (!res.ok || !isObj(json)) {
+    const err = isObj(json) && isObj(json.error) ? str(json.error, "message") : undefined;
+    throw new CalendarWriteError(err ?? `Calendar API returned ${res.status}`, res.status);
+  }
+  return json;
 }
 
 function startMs(item: unknown): number {
