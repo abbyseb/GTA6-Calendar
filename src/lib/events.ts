@@ -1,5 +1,4 @@
-// Sample events for the first version of the map. Later these come from the
-// user's Google Calendar, geocoded from each event's location field.
+// Mission types, and the sample events shown in demo mode when nobody is signed in.
 
 export type MissionCategory = "main" | "side" | "other";
 
@@ -24,6 +23,22 @@ export interface Mission {
   description: string;
   /** [longitude, latitude] */
   coords: [number, number];
+  /** All-day events have no meaningful start and end time. */
+  allDay?: boolean;
+  /** Link to the event itself in Google Calendar, for real events. */
+  url?: string;
+  /** Name of a non-primary calendar the event came from. */
+  calendar?: string;
+}
+
+/** A calendar event with no location the map can show. */
+export interface UnplacedMission {
+  id: string;
+  title: string;
+  date: string;
+  start: string;
+  allDay?: boolean;
+  url?: string;
 }
 
 /** Where "you" start from: Sydney CBD (Martin Place). */

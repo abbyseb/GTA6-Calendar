@@ -13,8 +13,15 @@ export function formatDate(d: string): string {
     .toLocaleDateString("en-AU", { weekday: "short", day: "numeric", month: "short" });
 }
 
-/** A Google Calendar link that opens the event's details as a new event template. */
+/** "Thu 11 Dec · 9 am–10:30 am", or "Thu 11 Dec · All day". */
+export function formatWhen(e: Pick<Mission, "date" | "start" | "end" | "allDay">, withEnd = true): string {
+  if (e.allDay) return `${formatDate(e.date)} · All day`;
+  return `${formatDate(e.date)} · ${formatTime(e.start)}${withEnd ? "–" + formatTime(e.end) : ""}`;
+}
+
+/** The event itself for real events; for sample events, a new-event template with its details. */
 export function googleCalendarUrl(e: Mission): string {
+  if (e.url) return e.url;
   const stamp = (t: string) => e.date.replace(/-/g, "") + "T" + t.replace(":", "") + "00";
   const params = new URLSearchParams({
     action: "TEMPLATE",
