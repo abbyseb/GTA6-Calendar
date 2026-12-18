@@ -15,8 +15,6 @@ export type CameraMove =
   | "zoomOut"
   | "reset";
 
-const REPEAT_MS = 240;
-
 // Stroke icons, 24x24, drawn with currentColor.
 const GLYPH: Record<CameraMove, string> = {
   panUp: "M6 15l6-6 6 6",
@@ -66,18 +64,21 @@ export function CameraHint() {
   );
 }
 
-/** On-screen camera controls for the 3D view, sized for fingers. Holding a button keeps moving. */
-export function CameraPad({ onMove }: { onMove: (move: CameraMove) => void }) {
-  const timer = useRef(0);
+/** On-screen camera controls for the 3D view, sized for fingers. The camera moves while a button is held. */
+export function CameraPad({ onHold }: { onHold: (move: CameraMove, down: boolean) => void }) {
+  const pressed = useRef<CameraMove | null>(null);
 
-  const stop = useCallback(() => window.clearInterval(timer.current), []);
-  useEffect(() => stop, [stop]);
+  const release = useCallback(() => {
+    if (pressed.current) onHold(pressed.current, false);
+    pressed.current = null;
+  }, [onHold]);
+  useEffect(() => release, [release]);
 
-  const start = (move: CameraMove) => (e: PointerEvent<HTMLButtonElement>) => {
+  const press = (move: CameraMove) => (e: PointerEvent<HTMLButtonElement>) => {
     if (e.button !== 0) return;
-    stop();
-    onMove(move);
-    if (move !== "reset") timer.current = window.setInterval(() => onMove(move), REPEAT_MS);
+    release();
+    pressed.current = move;
+    onHold(move, true);
   };
 
   return (
@@ -91,13 +92,17 @@ export function CameraPad({ onMove }: { onMove: (move: CameraMove) => void }) {
               title={`${c.label} (${c.key})`}
               aria-label={c.label}
               aria-keyshortcuts={c.key}
-              onPointerDown={start(c.move)}
-              onPointerUp={stop}
-              onPointerCancel={stop}
-              onPointerLeave={stop}
-              onBlur={stop}
+              onPointerDown={press(c.move)}
+              onPointerUp={release}
+              onPointerCancel={release}
+              onPointerLeave={release}
+              onBlur={release}
               // Pointer presses are handled above; this is the keyboard's Enter or Space on a focused button.
-              onClick={(e) => e.detail === 0 && onMove(c.move)}
+              onClick={(e) => {
+                if (e.detail !== 0) return;
+                onHold(c.move, true);
+                onHold(c.move, false);
+              }}
             >
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
                 <path d={GLYPH[c.move]} />

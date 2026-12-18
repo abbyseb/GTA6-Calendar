@@ -20,10 +20,16 @@ const TOUR_MS = 3600;
 const HIDE_DELAY_MS = 220;
 const NOTICE_MS = 3200;
 const SIDEBAR_W = 232;
-const PAN_PX = 140;
-const ROTATE_DEG = 30;
-const TILT_DEG = 10;
 const MAX_PITCH = 70;
+// Camera speeds while a control is held, per second.
+const ROTATE_DPS = 75;
+const TILT_DPS = 40;
+const PAN_PXPS = 450;
+const ZOOM_PS = 1.2;
+/** A quick tap still moves the camera a visible amount. */
+const MIN_HOLD_MS = 180;
+/** With reduced motion there is no gliding: each press jumps by this many seconds of movement. */
+const REDUCED_STEP_S = 0.4;
 
 const AUTH_ERRORS: Record<string, string> = {
   access_denied: "Sign-in cancelled",
@@ -401,26 +407,91 @@ export default function MissionMap() {
     mapRef.current?.easeTo({ pitch: is3d ? 60 : 0, bearing: is3d ? -20 : 0, duration: 800 });
   }, [is3d]);
 
-  /** One step of the on-screen and keyboard camera controls. Pans move in screen directions,
+  /** Moves the camera for `dt` seconds of the held controls. Pans move in screen directions,
    *  so they stay intuitive however the map is rotated. */
-  const moveCamera = useCallback((move: CameraMove) => {
+  const stepCamera = useCallback((held: CameraMove[], dt: number) => {
     const map = mapRef.current;
     if (!map) return;
-    const opts = { duration: 220 };
-    switch (move) {
-      case "panUp": return map.panBy([0, -PAN_PX], opts);
-      case "panDown": return map.panBy([0, PAN_PX], opts);
-      case "panLeft": return map.panBy([-PAN_PX, 0], opts);
-      case "panRight": return map.panBy([PAN_PX, 0], opts);
-      case "rotateLeft": return void map.easeTo({ bearing: map.getBearing() - ROTATE_DEG, ...opts });
-      case "rotateRight": return void map.easeTo({ bearing: map.getBearing() + ROTATE_DEG, ...opts });
-      case "tiltUp": return void map.easeTo({ pitch: Math.min(MAX_PITCH, map.getPitch() + TILT_DEG), ...opts });
-      case "tiltDown": return void map.easeTo({ pitch: Math.max(0, map.getPitch() - TILT_DEG), ...opts });
-      case "zoomIn": return void map.zoomTo(map.getZoom() + 1, opts);
-      case "zoomOut": return void map.zoomTo(map.getZoom() - 1, opts);
-      case "reset": return void map.easeTo({ pitch: 60, bearing: -20, duration: 500 });
+    let bearing = 0;
+    let pitch = 0;
+    let zoom = 0;
+    let x = 0;
+    let y = 0;
+    for (const move of held) {
+      if (move === "rotateLeft") bearing -= ROTATE_DPS;
+      else if (move === "rotateRight") bearing += ROTATE_DPS;
+      else if (move === "tiltUp") pitch += TILT_DPS;
+      else if (move === "tiltDown") pitch -= TILT_DPS;
+      else if (move === "zoomIn") zoom += ZOOM_PS;
+      else if (move === "zoomOut") zoom -= ZOOM_PS;
+      else if (move === "panUp") y -= PAN_PXPS;
+      else if (move === "panDown") y += PAN_PXPS;
+      else if (move === "panLeft") x -= PAN_PXPS;
+      else if (move === "panRight") x += PAN_PXPS;
     }
+    map.jumpTo({
+      bearing: map.getBearing() + bearing * dt,
+      pitch: Math.min(MAX_PITCH, Math.max(0, map.getPitch() + pitch * dt)),
+      zoom: map.getZoom() + zoom * dt,
+    });
+    if (x || y) map.panBy([x * dt, y * dt], { animate: false });
   }, []);
+
+  // One frame loop moves the camera for as long as any control is held: stacking short
+  // animations, one per key repeat, stutters because each restarts from a half-finished one.
+  const heldRef = useRef<Map<CameraMove, number>>(new Map());
+  const frameRef = useRef(0);
+  const holdCamera = useCallback(
+    (move: CameraMove, down: boolean) => {
+      const map = mapRef.current;
+      const held = heldRef.current;
+      if (!map) return;
+      if (move === "reset") {
+        if (down) map.easeTo({ pitch: 60, bearing: -20, duration: 500 });
+        return;
+      }
+      if (!down) {
+        const since = held.get(move);
+        if (since === undefined) return;
+        const rest = MIN_HOLD_MS - (performance.now() - since);
+        if (rest > 0) window.setTimeout(() => held.delete(move), rest);
+        else held.delete(move);
+        return;
+      }
+      if (held.has(move)) return;
+      map.stop();
+      if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return stepCamera([move], REDUCED_STEP_S);
+      held.set(move, performance.now());
+      if (frameRef.current) return;
+      let last = performance.now();
+      const tick = (now: number) => {
+        if (held.size === 0) {
+          frameRef.current = 0;
+          return;
+        }
+        // Capped, so a stalled tab doesn't fling the camera when it wakes.
+        stepCamera([...held.keys()], Math.min(0.05, (now - last) / 1000));
+        last = now;
+        frameRef.current = requestAnimationFrame(tick);
+      };
+      frameRef.current = requestAnimationFrame(tick);
+    },
+    [stepCamera],
+  );
+
+  // Letting go of everything when 3D view closes, the tab loses focus, or the page goes away.
+  useEffect(() => {
+    const held = heldRef.current;
+    const releaseAll = () => held.clear();
+    if (!is3d) releaseAll();
+    window.addEventListener("blur", releaseAll);
+    return () => {
+      window.removeEventListener("blur", releaseAll);
+      releaseAll();
+      cancelAnimationFrame(frameRef.current);
+      frameRef.current = 0;
+    };
+  }, [is3d]);
 
   // ----- tour through main missions -----
   useEffect(() => {
@@ -561,6 +632,7 @@ export default function MissionMap() {
   }, [data, flash, closeCard]);
 
   // ----- keyboard shortcuts -----
+  const cameraKeysRef = useRef<Map<string, CameraMove>>(new Map());
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if ((e.target as HTMLElement).closest("input,textarea,select") || e.metaKey || e.ctrlKey || e.altKey) return;
@@ -581,14 +653,27 @@ export default function MissionMap() {
       else if (k === "v") setIs3d((v) => !v);
       else if (is3d && CAMERA_KEYS[k]) {
         e.preventDefault();
-        moveCamera(CAMERA_KEYS[k]);
+        if (e.repeat) return;
+        cameraKeysRef.current.set(e.code, CAMERA_KEYS[k]);
+        holdCamera(CAMERA_KEYS[k], true);
       }
       else if (k === "p") comingSoon();
       else if (k === "g") void account();
     };
+    // By physical key, because holding Shift changes what "=" reports on the way up.
+    const onKeyUp = (e: KeyboardEvent) => {
+      const move = cameraKeysRef.current.get(e.code);
+      if (!move) return;
+      cameraKeysRef.current.delete(e.code);
+      holdCamera(move, false);
+    };
     window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [closeCard, recenter, comingSoon, account, picking, composing, stopMission, startMission, is3d, moveCamera]);
+    window.addEventListener("keyup", onKeyUp);
+    return () => {
+      window.removeEventListener("keydown", onKey);
+      window.removeEventListener("keyup", onKeyUp);
+    };
+  }, [closeCard, recenter, comingSoon, account, picking, composing, stopMission, startMission, is3d, holdCamera]);
 
   // ----- clock -----
   useEffect(() => {
@@ -703,7 +788,7 @@ export default function MissionMap() {
       {is3d && !composing && (
         <>
           <CameraHint />
-          <CameraPad onMove={moveCamera} />
+          <CameraPad onHold={holdCamera} />
         </>
       )}
 
