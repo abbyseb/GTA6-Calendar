@@ -985,11 +985,10 @@ export default function MissionMap() {
           +
         </button>
       </nav>
-      {!sideOpen && (
-        <button className="sidebtn cap" aria-expanded={false} onClick={() => setSideOpen(true)}>
-          Missions <span className="pink">{missions.length}</span>
-        </button>
-      )}
+      {sideOpen && <button className="side-scrim" tabIndex={-1} aria-label="Close missions" onClick={() => setSideOpen(false)} />}
+      <button className="sidebtn cap" aria-expanded={sideOpen} onClick={() => setSideOpen((o) => !o)}>
+        {sideOpen ? "Close" : "Missions"} {!sideOpen && <span className="pink">{missions.length}</span>}
+      </button>
 
       {is3d && !composing && (
         <>
