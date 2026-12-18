@@ -2,7 +2,7 @@
 
 export type MissionCategory = "main" | "side" | "other";
 
-export type IconKey = "case" | "dumb" | "ppl" | "star" | "flag" | "dots" | "clock" | "coffee";
+export type IconKey = "case" | "dumb" | "ppl" | "star" | "flag" | "dots" | "clock" | "coffee" | "check";
 
 export interface Mission {
   id: string;
@@ -20,6 +20,8 @@ export interface Mission {
   place: string;
   address: string;
   with?: string;
+  /** Who the mission is for, shown as a "+♥ Maya will appreciate this" line. */
+  appreciate?: Appreciation;
   description: string;
   /** [longitude, latitude] */
   coords: [number, number];
@@ -29,6 +31,17 @@ export interface Mission {
   url?: string;
   /** Name of a non-primary calendar the event came from. */
   calendar?: string;
+  /** Marked completed by the user. Kept on the event itself, so it follows them across devices. */
+  done?: boolean;
+  /** When it was marked done, epoch ms. Missing for ones marked before the time was saved. */
+  doneAt?: number;
+  /** Which calendar and event to update when marking it done; real events only. */
+  calendarId?: string;
+  eventId?: string;
+  /** The guests the user could tell about completing it: set only when they organise the event. */
+  tell?: Person[];
+  /** The guests have already been told, so completing it again won't email them twice. */
+  told?: boolean;
 }
 
 /** A calendar event with no location the map can show. */
@@ -39,6 +52,19 @@ export interface UnplacedMission {
   start: string;
   allDay?: boolean;
   url?: string;
+}
+
+export interface Appreciation {
+  name: string;
+  /** The line as shown, "Maya will appreciate this" unless the user reworded it. */
+  line: string;
+  why?: string;
+}
+
+/** Someone the user has had events with, offered when tagging people on a new mission. */
+export interface Person {
+  name: string;
+  email: string;
 }
 
 /** Where "you" start from: Sydney CBD (Martin Place). */
@@ -75,6 +101,7 @@ export const MISSIONS: Mission[] = [
     place: "Little Fig Kitchen",
     address: "Crown Street, Surry Hills",
     with: "Maya",
+    appreciate: { name: "Maya", line: "Maya will appreciate this", why: "She's been waiting to show someone her portfolio." },
     coords: [151.2130, -33.8850],
     description: "Booked under Maya. Outdoor table if the weather holds.",
   },
@@ -230,6 +257,8 @@ export const CATEGORIES: { key: MissionCategory; name: string; icon: IconKey }[]
   { key: "side", name: "Side missions", icon: "flag" },
   { key: "other", name: "Other", icon: "dots" },
 ];
+
+export const COMPLETED = { name: "Completed", icon: "check" } as const;
 
 export const CATEGORY_LABEL: Record<MissionCategory, string> = {
   main: "Main mission",
