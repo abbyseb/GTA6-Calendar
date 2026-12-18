@@ -18,3 +18,7 @@ export function pinSvg(e: Mission): string {
 
 export const HOME_SVG =
   '<svg viewBox="0 0 26 26" aria-hidden="true"><circle cx="13" cy="13" r="12" fill="#fff" stroke="#1b1b20" stroke-width="2"/><path d="M13 5l6 14-6-4-6 4z" fill="#1b1b20"/></svg>';
+
+/** The new mission's place while it is being made: a pink outline pin with a plus. */
+export const DRAFT_SVG =
+  '<svg viewBox="0 0 36 46" aria-hidden="true"><path d="M18 45C18 45 3 28 3 17A15 15 0 1 1 33 17C33 28 18 45 18 45Z" fill="#1b1b20" stroke="#ff4fa3" stroke-width="2.4" stroke-dasharray="4 2.5"/><path d="M18 10v14M11 17h14" stroke="#ff4fa3" stroke-width="2.6" stroke-linecap="round"/></svg>';
