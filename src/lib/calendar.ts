@@ -42,6 +42,7 @@ export interface CalendarEvent {
   coords?: [number, number];
   calendar?: string;
   done?: boolean;
+  doneAt?: number;
   calendarId?: string;
   eventId?: string;
   tell?: Person[];
@@ -129,6 +130,7 @@ export function parseEvent(item: unknown, timeZone: string, calendar = "", sourc
     coords: saved.coords,
     calendar: calendar || undefined,
     done: saved.done,
+    doneAt: saved.doneAt,
     calendarId: calendarId || undefined,
     eventId: id,
     tell: organiser && guests.length > 0 ? guests : undefined,
@@ -180,6 +182,7 @@ export function toMission(ev: CalendarEvent, coords: [number, number]): Mission 
     url: ev.url,
     calendar: ev.calendar,
     done: ev.done,
+    doneAt: ev.doneAt,
     calendarId: ev.calendarId,
     eventId: ev.eventId,
     tell: ev.tell,

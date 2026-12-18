@@ -342,14 +342,14 @@ function startMs(item: unknown): number {
   return Date.parse(str(start, "dateTime") ?? str(start, "date") ?? "") || 0;
 }
 
-/** Marks an event done, or not done, with a private property on the event. A patch merges
- *  into the event's other private properties, and null removes the key. */
+/** Marks an event done, or not done, with a private property on the event that holds the time
+ *  it was done. A patch merges into the event's other private properties, and null removes the key. */
 export async function setEventDone(access: string, calendarId: string, eventId: string, done: boolean): Promise<void> {
   const url = `${API}/calendars/${encodeURIComponent(calendarId)}/events/${encodeURIComponent(eventId)}?sendUpdates=none`;
   const res = await fetch(url, {
     method: "PATCH",
     headers: { Authorization: `Bearer ${access}`, "Content-Type": "application/json" },
-    body: JSON.stringify({ extendedProperties: { private: { mmDone: done ? "1" : null } } }),
+    body: JSON.stringify({ extendedProperties: { private: { mmDone: done ? String(Date.now()) : null } } }),
     cache: "no-store",
   });
   if (res.status === 401) throw new GoogleAuthError("unauthorized");
@@ -396,7 +396,7 @@ export async function completeAndTell(access: string, calendarId: string, eventI
   const res = await fetch(`${url}?sendUpdates=all`, {
     method: "PATCH",
     headers: { ...headers, "Content-Type": "application/json" },
-    body: JSON.stringify({ description, extendedProperties: { private: { mmDone: "1", mmTold: "1" } } }),
+    body: JSON.stringify({ description, extendedProperties: { private: { mmDone: String(Date.now()), mmTold: "1" } } }),
     cache: "no-store",
   });
   if (res.status === 401) throw new GoogleAuthError("unauthorized");

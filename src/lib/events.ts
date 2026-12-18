@@ -33,6 +33,8 @@ export interface Mission {
   calendar?: string;
   /** Marked completed by the user. Kept on the event itself, so it follows them across devices. */
   done?: boolean;
+  /** When it was marked done, epoch ms. Missing for ones marked before the time was saved. */
+  doneAt?: number;
   /** Which calendar and event to update when marking it done; real events only. */
   calendarId?: string;
   eventId?: string;

@@ -25,6 +25,8 @@ const HIDE_DELAY_MS = 220;
 const NOTICE_MS = 3200;
 const TOAST_MS = 12_000;
 const PASSED_MS = 2600;
+/** How long a completed mission stays on the map before it disappears. */
+const DONE_VISIBLE_MS = 24 * 60 * 60 * 1000;
 const ALERTS_KEY = "mm-alerts";
 
 // The saved alerts choice, read from localStorage without a mismatch against the server render.
@@ -124,7 +126,9 @@ export default function MissionMap() {
   /** The mission whose card is asking whether to tell its guests before completing it. */
   const [confirmId, setConfirmId] = useState<string | null>(null);
   /** Completed sample missions, kept in memory only: demo mode has no calendar to save to. */
-  const [demoDone, setDemoDone] = useState<Record<string, boolean>>({});
+  const [demoDone, setDemoDone] = useState<Record<string, number>>({});
+  /** Re-read every minute, so completed missions disappear while the page is open. */
+  const [nowMs, setNowMs] = useState(() => Date.now());
   /** Set before a data update that shouldn't re-frame the map (a background refresh, a tick). */
   const skipFrameRef = useRef(false);
   const dataRef = useRef<MissionsResponse | null>(null);
@@ -134,15 +138,23 @@ export default function MissionMap() {
 
   const signedIn = data?.status === "ok";
   // Sample events only when signed out; a signed-in user never sees made-up events.
-  const missions = useMemo<Mission[]>(
+  const allMissions = useMemo<Mission[]>(
     () =>
       data?.status === "ok"
         ? data.missions
         : data?.status === "demo"
-          ? MISSIONS.map((m) => (demoDone[m.id] ? { ...m, done: true } : m))
+          ? MISSIONS.map((m) => (demoDone[m.id] ? { ...m, done: true, doneAt: demoDone[m.id] } : m))
           : [],
     [data, demoDone],
   );
+  // Completed missions go a day after they were done. The list only changes when one goes,
+  // so the pins aren't rebuilt every minute. Ones marked before the time was saved stay until their event ends.
+  const expiredKey = allMissions.filter((m) => m.done && m.doneAt && nowMs - m.doneAt > DONE_VISIBLE_MS).map((m) => m.id).join("|");
+  const missions = useMemo(() => {
+    if (!expiredKey) return allMissions;
+    const gone = new Set(expiredKey.split("|"));
+    return allMissions.filter((m) => !gone.has(m.id));
+  }, [allMissions, expiredKey]);
   const unplaced = data?.status === "ok" ? data.unplaced : [];
   const byId = useCallback((id: string) => missions.find((m) => m.id === id), [missions]);
   const selected = selectedId ? byId(selectedId) ?? null : null;
@@ -660,11 +672,11 @@ export default function MissionMap() {
 
   /** Sets a mission's done flag on screen, without re-framing the map. */
   const applyDone = useCallback((id: string, done: boolean, told = false) => {
-    if (dataRef.current?.status !== "ok") return setDemoDone((d) => ({ ...d, [id]: done }));
+    if (dataRef.current?.status !== "ok") return setDemoDone((d) => ({ ...d, [id]: done ? Date.now() : 0 }));
     skipFrameRef.current = true;
     setData((d) =>
       d?.status === "ok"
-        ? { ...d, missions: d.missions.map((m) => (m.id === id ? { ...m, done: done || undefined, told: told || m.told } : m)) }
+        ? { ...d, missions: d.missions.map((m) => (m.id === id ? { ...m, done: done || undefined, doneAt: done ? Date.now() : undefined, told: told || m.told } : m)) }
         : d,
     );
   }, []);
@@ -860,6 +872,11 @@ export default function MissionMap() {
       window.removeEventListener("keyup", onKeyUp);
     };
   }, [closeCard, recenter, comingSoon, account, picking, composing, stopMission, startMission, is3d, holdCamera, toggleAlerts, selected, canComplete, toggleDone, requestDone, confirming, confirmId]);
+
+  useEffect(() => {
+    const t = window.setInterval(() => setNowMs(Date.now()), 60_000);
+    return () => window.clearInterval(t);
+  }, []);
 
   // ----- clock -----
   useEffect(() => {
