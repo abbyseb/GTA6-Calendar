@@ -1,7 +1,7 @@
 "use client";
 
 import type { Ref } from "react";
-import { CATEGORY_LABEL, type Mission } from "@/lib/events";
+import { CATEGORY_LABEL, type Mission, type Person } from "@/lib/events";
 import { formatWhen, googleCalendarUrl, initialsOf } from "@/lib/format";
 import { Icon } from "./icons";
 
@@ -12,13 +12,27 @@ interface Props {
   onToggleDestination: () => void;
   /** Absent when this mission can't be marked done (a read-only calendar). */
   onToggleDone?: () => void;
+  /** Asking whether to email the guests before completing. */
+  confirming?: boolean;
+  onConfirm?: (tell: boolean) => void;
+  onCancelConfirm?: () => void;
   onClose: () => void;
   onPointerEnter: () => void;
   onPointerLeave: () => void;
 }
 
+/** "Priya", "Priya and Sam", "Priya, Sam and 2 others". */
+function namesOf(people: Person[]): string {
+  const names = people.map((p) => {
+    const first = p.name.split(" ")[0] || p.email.split("@")[0];
+    return first.charAt(0).toUpperCase() + first.slice(1);
+  });
+  if (names.length <= 2) return names.join(" and ");
+  return `${names.slice(0, 2).join(", ")} and ${names.length - 2} ${names.length === 3 ? "other" : "others"}`;
+}
+
 /** The dark HUD card shown beside a pin on hover or click. */
-export function MissionCard({ ref, mission: m, isDestination, onToggleDestination, onToggleDone, onClose, onPointerEnter, onPointerLeave }: Props) {
+export function MissionCard({ ref, mission: m, isDestination, onToggleDestination, onToggleDone, confirming, onConfirm, onCancelConfirm, onClose, onPointerEnter, onPointerLeave }: Props) {
   return (
     <article
       ref={ref}
@@ -74,6 +88,25 @@ export function MissionCard({ ref, mission: m, isDestination, onToggleDestinatio
               {m.description}
             </div>
           )}
+          {confirming && onConfirm ? (
+            <div className="tell" role="group" aria-label="Tell the guests?">
+              <p>
+                Tell {namesOf(m.tell ?? [])}? Google will email them that you completed this. Choose Complete only to
+                keep it to yourself.
+              </p>
+              <div className="btns">
+                <button className="go" onClick={() => onConfirm(true)}>
+                  Complete and tell <kbd>T</kbd>
+                </button>
+                <button onClick={() => onConfirm(false)}>
+                  Complete only <kbd>C</kbd>
+                </button>
+                <button onClick={onCancelConfirm}>
+                  Cancel <kbd>Esc</kbd>
+                </button>
+              </div>
+            </div>
+          ) : (
           <div className="btns">
             {onToggleDone && (
               <button className={m.done ? "on" : "go"} onClick={onToggleDone}>
@@ -87,6 +120,7 @@ export function MissionCard({ ref, mission: m, isDestination, onToggleDestinatio
               Open in Google Calendar
             </a>
           </div>
+          )}
         </>
       )}
     </article>

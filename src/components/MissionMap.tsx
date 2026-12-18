@@ -121,6 +121,8 @@ export default function MissionMap() {
   const alertsOn = chosen ?? savedOn;
   const [toast, setToast] = useState<Alert | null>(null);
   const [passed, setPassed] = useState<{ title: string; n: number } | null>(null);
+  /** The mission whose card is asking whether to tell its guests before completing it. */
+  const [confirmId, setConfirmId] = useState<string | null>(null);
   /** Completed sample missions, kept in memory only: demo mode has no calendar to save to. */
   const [demoDone, setDemoDone] = useState<Record<string, boolean>>({});
   /** Set before a data update that shouldn't re-frame the map (a background refresh, a tick). */
@@ -657,14 +659,18 @@ export default function MissionMap() {
   );
 
   /** Sets a mission's done flag on screen, without re-framing the map. */
-  const applyDone = useCallback((id: string, done: boolean) => {
+  const applyDone = useCallback((id: string, done: boolean, told = false) => {
     if (dataRef.current?.status !== "ok") return setDemoDone((d) => ({ ...d, [id]: done }));
     skipFrameRef.current = true;
-    setData((d) => (d?.status === "ok" ? { ...d, missions: d.missions.map((m) => (m.id === id ? { ...m, done: done || undefined } : m)) } : d));
+    setData((d) =>
+      d?.status === "ok"
+        ? { ...d, missions: d.missions.map((m) => (m.id === id ? { ...m, done: done || undefined, told: told || m.told } : m)) }
+        : d,
+    );
   }, []);
 
   const toggleDone = useCallback(
-    (m: Mission) => {
+    (m: Mission, tell = false) => {
       const next = !m.done;
       applyDone(m.id, next);
       if (next) setPassed((p) => ({ title: m.title, n: (p?.n ?? 0) + 1 }));
@@ -677,17 +683,33 @@ export default function MissionMap() {
       fetch("/api/missions", {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ calendarId: m.calendarId, eventId: m.eventId, done: next }),
+        body: JSON.stringify({ calendarId: m.calendarId, eventId: m.eventId, done: next, notify: next && tell }),
       })
         .then(async (r) => {
-          if (r.ok) return;
           const body: unknown = await r.json().catch(() => null);
+          if (r.ok) {
+            if (next && tell) {
+              applyDone(m.id, true, true);
+              flash(`Completed · ${(m.tell ?? []).length === 1 ? "1 guest" : `${m.tell?.length ?? 0} guests`} will get an update from Google`);
+            }
+            return;
+          }
           undo((isObj(body) && str(body, "message")) || "Couldn't save that. Try again in a moment.");
         })
         .catch(() => undo("Couldn't save that. Check your connection."));
     },
     [applyDone, flash],
   );
+
+  /** Completing a mission whose guests could be told asks first; anything else completes at once. */
+  const requestDone = useCallback(
+    (m: Mission) => {
+      if (!m.done && !m.told && m.tell && m.tell.length > 0 && dataRef.current?.status === "ok") setConfirmId(m.id);
+      else toggleDone(m);
+    },
+    [toggleDone],
+  );
+  const confirming = !!selected && confirmId === selected.id && !selected.done;
 
   // ----- alerts for new and upcoming missions, while the page is open -----
   const pollMissions = useCallback(async (): Promise<Mission[] | null> => {
@@ -793,11 +815,16 @@ export default function MissionMap() {
       if ((e.target as HTMLElement).closest("input,textarea,select") || e.metaKey || e.ctrlKey || e.altKey) return;
       const k = e.key.toLowerCase();
       if (k === "escape") {
+        if (confirmId) return setConfirmId(null);
         if (picking) return setPicking(false);
         if (composing) return stopMission();
         setTouring(false);
         closeCard();
       } else if (composing) return;
+      else if (confirming && selected && (k === "t" || k === "c")) {
+        setConfirmId(null);
+        toggleDone(selected, k === "t");
+      }
       else if (k === "n") {
         // Otherwise the "n" lands in the title box that the panel focuses on opening.
         e.preventDefault();
@@ -808,7 +835,7 @@ export default function MissionMap() {
       else if (k === "v") setIs3d((v) => !v);
       else if (k === "a") void toggleAlerts();
       else if (k === "c") {
-        if (selected && canComplete(selected)) toggleDone(selected);
+        if (selected && canComplete(selected)) requestDone(selected);
       }
       else if (is3d && CAMERA_KEYS[k]) {
         e.preventDefault();
@@ -832,7 +859,7 @@ export default function MissionMap() {
       window.removeEventListener("keydown", onKey);
       window.removeEventListener("keyup", onKeyUp);
     };
-  }, [closeCard, recenter, comingSoon, account, picking, composing, stopMission, startMission, is3d, holdCamera, toggleAlerts, selected, canComplete, toggleDone]);
+  }, [closeCard, recenter, comingSoon, account, picking, composing, stopMission, startMission, is3d, holdCamera, toggleAlerts, selected, canComplete, toggleDone, requestDone, confirming, confirmId]);
 
   // ----- clock -----
   useEffect(() => {
@@ -1037,7 +1064,13 @@ export default function MissionMap() {
         mission={selected}
         isDestination={!!selected && selected.id === destId}
         onToggleDestination={() => selected && toggleDestination(selected)}
-        onToggleDone={selected && canComplete(selected) ? () => toggleDone(selected) : undefined}
+        onToggleDone={selected && canComplete(selected) ? () => requestDone(selected) : undefined}
+        confirming={confirming}
+        onConfirm={(tell) => {
+          setConfirmId(null);
+          if (selected) toggleDone(selected, tell);
+        }}
+        onCancelConfirm={() => setConfirmId(null)}
         onClose={closeCard}
         onPointerEnter={() => window.clearTimeout(hideTimer.current)}
         onPointerLeave={() => {

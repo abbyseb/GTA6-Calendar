@@ -4,6 +4,8 @@ import { geocode, geocodeAll, looksOnline } from "@/lib/geocode";
 import {
   authConfig,
   CalendarWriteError,
+  CannotTellError,
+  completeAndTell,
   cookieOptions,
   freshSession,
   GoogleAuthError,
@@ -152,11 +154,16 @@ export async function PATCH(request: NextRequest) {
 
   try {
     const session = await freshSession(cfg, stored);
-    await setEventDone(session.access, calendarId, eventId, body.done);
-    return keepSession(NextResponse.json({ status: "ok" }, { headers: { "Cache-Control": "no-store" } }), request, cfg, session, stored);
+    let told = 0;
+    if (body.done && body.notify === true) told = await completeAndTell(session.access, calendarId, eventId, session.name || session.email);
+    else await setEventDone(session.access, calendarId, eventId, body.done);
+    return keepSession(NextResponse.json({ status: "ok", told }, { headers: { "Cache-Control": "no-store" } }), request, cfg, session, stored);
   } catch (err) {
     if (err instanceof GoogleAuthError) {
       return reply({ status: "error", message: "Your Google sign-in expired. Sign in again.", signIn: true }, 401);
+    }
+    if (err instanceof CannotTellError) {
+      return reply({ status: "error", message: "Only the organiser can tell the guests of an event" }, 400);
     }
     if (err instanceof CalendarWriteError && (err.status === 403 || err.status === 404)) {
       return reply({ status: "error", message: "Google won't let Mission Map change that event" }, 403);

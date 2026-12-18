@@ -136,6 +136,9 @@ button, a { font: inherit; color: inherit; }
 .card .btns kbd { display: inline; margin-left: 6px; color: inherit; opacity: 0.65; font: 700 11px var(--body); }
 .btns .go { background: var(--pink); }
 .btns .go:hover { background: #fff; }
+.tell { margin-top: 12px; padding-top: 10px; border-top: 1px solid var(--line); }
+.tell p { margin: 0; font-size: 13px; line-height: 1.45; color: #cfcfd6; }
+.tell .btns { margin-top: 10px; }
 .x { display: none; }
 
 /* ---------- "will appreciate this" line ---------- */

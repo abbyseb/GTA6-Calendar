@@ -44,6 +44,8 @@ export interface CalendarEvent {
   done?: boolean;
   calendarId?: string;
   eventId?: string;
+  tell?: Person[];
+  told?: boolean;
 }
 
 function localParts(iso: string, timeZone: string): { date: string; time: string } {
@@ -95,6 +97,12 @@ export function parseEvent(item: unknown, timeZone: string, calendar = "", sourc
   const others = attendees.filter((a: Json) => a.self !== true && a.resource !== true && a.responseStatus !== "declined");
   const names = others.map((a) => str(a, "displayName") ?? (str(a, "email") ?? "").split("@")[0]).filter(Boolean);
 
+  // Only the organiser can change an event for everyone, so only they can tell its guests.
+  const organiser = isObj(item.organizer) && item.organizer.self === true;
+  const guests = attendees
+    .filter((a) => a.self !== true && a.resource !== true && str(a, "email"))
+    .map((a) => ({ name: str(a, "displayName") ?? "", email: str(a, "email") ?? "" }));
+
   const allDay = !!str(start, "date");
   const s = allDay ? { date: str(start, "date") ?? "", time: "00:00" } : localParts(str(start, "dateTime") ?? "", timeZone);
   const e = allDay ? { time: "23:59" } : localParts(str(end, "dateTime") ?? "", timeZone);
@@ -123,6 +131,8 @@ export function parseEvent(item: unknown, timeZone: string, calendar = "", sourc
     done: saved.done,
     calendarId: calendarId || undefined,
     eventId: id,
+    tell: organiser && guests.length > 0 ? guests : undefined,
+    told: saved.told,
   };
 }
 
@@ -172,6 +182,8 @@ export function toMission(ev: CalendarEvent, coords: [number, number]): Mission 
     done: ev.done,
     calendarId: ev.calendarId,
     eventId: ev.eventId,
+    tell: ev.tell,
+    told: ev.told,
   };
 }
 

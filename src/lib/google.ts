@@ -359,3 +359,47 @@ export async function setEventDone(access: string, calendarId: string, eventId: 
     throw new CalendarWriteError(err ?? `Calendar API returned ${res.status}`, res.status);
   }
 }
+
+/** The organiser can't tell anyone: they don't run the event, or nobody else is on it. */
+export class CannotTellError extends Error {}
+
+const escapeHtml = (t: string) => t.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c] ?? c);
+
+/** Marks an event done and tells its guests, in one update. A calendar event can't carry a
+ *  message, so the note goes in the description and Google emails everyone the change. Only
+ *  the organiser can edit an event for others, and each event is told once. Returns how many
+ *  guests Google was asked to email. */
+export async function completeAndTell(access: string, calendarId: string, eventId: string, who: string): Promise<number> {
+  const url = `${API}/calendars/${encodeURIComponent(calendarId)}/events/${encodeURIComponent(eventId)}`;
+  const headers = { Authorization: `Bearer ${access}` };
+  const read = await fetch(url, { headers, cache: "no-store" });
+  if (read.status === 401) throw new GoogleAuthError("unauthorized");
+  const event: unknown = await read.json().catch(() => null);
+  if (!read.ok || !isObj(event)) throw new CalendarWriteError(`Calendar API returned ${read.status}`, read.status);
+
+  const attendees = Array.isArray(event.attendees) ? event.attendees.filter(isObj) : [];
+  const guests = attendees.filter((a) => a.self !== true && a.resource !== true);
+  const organiser = isObj(event.organizer) && event.organizer.self === true;
+  if (!organiser || guests.length === 0) throw new CannotTellError("not_organiser");
+  const priv = isObj(event.extendedProperties) && isObj(event.extendedProperties.private) ? event.extendedProperties.private : {};
+  if (str(priv, "mmTold") === "1") {
+    await setEventDone(access, calendarId, eventId, true);
+    return 0;
+  }
+
+  // Descriptions written in Google Calendar's editor are HTML; plain ones use newlines.
+  const note = `✓ Marked completed by ${who} (Mission Map)`;
+  const existing = str(event, "description") ?? "";
+  const html = /<[a-z][\s\S]*>/i.test(existing);
+  const description = !existing ? note : html ? `${existing}<br><br>${escapeHtml(note)}` : `${existing}\n\n${note}`;
+
+  const res = await fetch(`${url}?sendUpdates=all`, {
+    method: "PATCH",
+    headers: { ...headers, "Content-Type": "application/json" },
+    body: JSON.stringify({ description, extendedProperties: { private: { mmDone: "1", mmTold: "1" } } }),
+    cache: "no-store",
+  });
+  if (res.status === 401) throw new GoogleAuthError("unauthorized");
+  if (!res.ok) throw new CalendarWriteError(`Calendar API returned ${res.status}`, res.status);
+  return guests.length;
+}

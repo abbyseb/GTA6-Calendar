@@ -36,6 +36,10 @@ export interface Mission {
   /** Which calendar and event to update when marking it done; real events only. */
   calendarId?: string;
   eventId?: string;
+  /** The guests the user could tell about completing it: set only when they organise the event. */
+  tell?: Person[];
+  /** The guests have already been told, so completing it again won't email them twice. */
+  told?: boolean;
 }
 
 /** A calendar event with no location the map can show. */

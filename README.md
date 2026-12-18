@@ -49,6 +49,7 @@ While the Google app is in Testing, Google ends the sign-in after 7 days; press 
 ### Completing missions and alerts
 
 - **Complete mission** (or **C**) on a mission card shows a "Mission passed" banner, greys the pin with a tick and moves it to **Completed** in the sidebar. For your own calendars it is saved on the Google Calendar event itself (a private property, `mmDone`), so it follows you across devices and nothing else in the event changes. Shared calendars you can't edit don't offer the button, and signed out the sample missions only remember it until you reload.
+- **Telling the guests.** On an event you organise that has other guests, completing it first asks "Tell Priya and 2 others?". **Complete and tell** (**T**) adds a "Marked completed by you (Mission Map)" line to the event description and has Google email the guests the update; **Complete only** (**C**) keeps it private. A calendar event can't carry a message of its own, so this is an event update, not a free-form email. Each event is told once, undoing never emails anyone (and doesn't remove the line), and events you don't organise can't be told.
 - **Alerts** (**A**) asks the browser for notification permission once, then checks your calendar every minute while the page is open. A mission that turns up on the calendar, or one that starts within 10 minutes, shows a toast; if the tab is in the background it is a system notification too. Nothing is sent while the page is closed: that needs a server to push, which comes with the deploy.
 
 ### How events become missions
