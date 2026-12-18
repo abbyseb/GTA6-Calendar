@@ -11,16 +11,20 @@
   --field: #1f1f26;
   --line: #3a3a44;
   --error: #ff8a8a;
-  --top-h: 42px;
+  --safe-t: env(safe-area-inset-top, 0px);
+  --safe-r: env(safe-area-inset-right, 0px);
+  --safe-b: env(safe-area-inset-bottom, 0px);
+  --safe-l: env(safe-area-inset-left, 0px);
+  --top-h: calc(42px + var(--safe-t));
   --display: var(--font-display), "Arial Narrow", sans-serif;
   --body: var(--font-body), system-ui, sans-serif;
   color-scheme: dark;
 }
 
 * { box-sizing: border-box; min-width: 0; }
-html, body { height: 100%; margin: 0; }
+html, body { height: 100%; margin: 0; overscroll-behavior: none; -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
 body { background: var(--land); color: var(--ink); font: 15px/1.45 var(--body); overflow: hidden; }
-button, a { font: inherit; color: inherit; }
+button, a { font: inherit; color: inherit; -webkit-tap-highlight-color: transparent; touch-action: manipulation; }
 :focus-visible { outline: 2px solid var(--pink); outline-offset: 2px; }
 .cap { font-family: var(--display); font-weight: 700; text-transform: uppercase; letter-spacing: 0.02em; }
 .pink { color: var(--pink); }
@@ -33,7 +37,7 @@ button, a { font: inherit; color: inherit; }
 /* ---------- top bar ---------- */
 .top {
   position: absolute; inset: 0 0 auto; height: var(--top-h); z-index: 20;
-  display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; padding: 0 14px;
+  display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; padding: var(--safe-t) calc(14px + var(--safe-r)) 0 calc(14px + var(--safe-l));
   background: linear-gradient(#141418, rgba(20, 20, 24, 0.82));
   font-family: var(--display); font-weight: 700; font-size: 17px;
 }
@@ -79,7 +83,7 @@ button, a { font: inherit; color: inherit; }
   display: block; margin: 4px 12px 12px; width: 30px; height: 30px; border: 0; border-radius: 3px;
   background: var(--pink); color: #111; font-size: 22px; line-height: 1; cursor: pointer;
 }
-.sidebtn { display: none; }
+.sidebtn, .side-scrim { display: none; }
 
 /* ---------- control hints ---------- */
 .keys { position: absolute; right: 14px; bottom: 34px; z-index: 15; display: grid; gap: 7px; justify-items: end; }
@@ -301,29 +305,78 @@ button, a { font: inherit; color: inherit; }
 .picking kbd { font: 700 11px var(--body); color: var(--muted); }
 
 /* ---------- phones ---------- */
+/* Fingers need about 44px targets, and iPhones zoom the page into any field under 16px. */
+@media (pointer: coarse), (max-width: 700px) {
+  .cat { min-height: 44px; }
+  .add { width: 44px; height: 44px; margin-bottom: 14px; }
+  .keys { gap: 2px; }
+  .keys button, .keys a { min-height: 44px; padding: 0 2px; }
+  .pin { width: 42px; height: 54px; }
+  .btns > * { min-height: 44px; padding: 8px 14px; }
+  .toast-x { width: 44px; }
+  .x-plain { width: 44px; height: 44px; }
+  .compose input:not([type="checkbox"], [type="radio"]), .compose select, .compose textarea { min-height: 44px; padding: 10px 12px; font-size: 16px; }
+  .compose .check { min-height: 44px; font-size: 15px; }
+  .check input { width: 20px; height: 20px; }
+  .seg label { padding: 12px 0; }
+  .hits button { min-height: 44px; padding: 8px 12px; }
+  .chips button { width: 32px; height: 32px; }
+  .quick button { min-height: 36px; padding: 6px 12px; }
+  .inline .ghost { min-height: 44px; }
+  .link { min-height: 36px; padding: 0 4px; }
+}
+
 @media (max-width: 700px) {
-  .side { display: none; width: min(260px, calc(100% - 24px)); }
+  .side { display: none; top: calc(var(--top-h) + 66px); left: calc(12px + var(--safe-l)); width: min(300px, calc(100% - 24px - var(--safe-l) - var(--safe-r))); max-height: calc(100% - var(--top-h) - 66px - var(--safe-b) - 16px); }
   .side.open { display: block; }
+  .list button, .list a { padding-top: 10px; padding-bottom: 10px; }
+  .side-scrim { display: block; position: absolute; inset: var(--top-h) 0 0; z-index: 14; border: 0; background: rgba(10, 10, 14, 0.45); cursor: default; }
   .sidebtn {
-    display: flex; position: absolute; left: 12px; top: calc(var(--top-h) + 10px); z-index: 16; gap: 8px; align-items: center;
-    border: 0; border-radius: 3px; background: var(--hud); padding: 9px 12px; cursor: pointer; font-size: 15px;
+    display: flex; position: absolute; left: calc(12px + var(--safe-l)); top: calc(var(--top-h) + 10px); z-index: 16; gap: 8px; align-items: center;
+    min-height: 44px; border: 0; border-radius: 3px; background: var(--hud); padding: 0 14px; cursor: pointer; font-size: 15px;
   }
-  .top { padding: 0 10px; }
+  .top { padding-left: calc(10px + var(--safe-l)); padding-right: calc(10px + var(--safe-r)); }
   .top .wp { display: none; }
   .top .ctr span { white-space: nowrap; }
-  .keys { bottom: 48px; }
+  .keys { right: calc(12px + var(--safe-r)); bottom: calc(48px + var(--safe-b)); }
   .keys .opt { display: none; }
-  .street { bottom: 30px; font-size: 15px; }
-  .card { left: 8px !important; right: 8px; top: auto !important; bottom: 8px; width: auto; max-height: 62vh; overflow: auto; }
-  .x {
-    display: block; position: absolute; right: 6px; top: 6px; width: 36px; height: 36px; border: 0; background: none;
-    color: var(--muted); font-size: 22px; cursor: pointer;
+  /* The card and the sidebar sit over the controls, so hide those rather than let them show through or catch taps. */
+  .app:has(.card.show) .keys, .app:has(.side.open) .keys { visibility: hidden; }
+  .street { left: calc(12px + var(--safe-l)); bottom: calc(30px + var(--safe-b)); font-size: 15px; }
+  .note { left: calc(12px + var(--safe-l)); bottom: calc(6px + var(--safe-b)); }
+  .toast { bottom: calc(44px + var(--safe-b)); }
+  .card {
+    left: calc(8px + var(--safe-l)) !important; right: calc(8px + var(--safe-r)); top: auto !important; bottom: calc(8px + var(--safe-b)); width: auto;
+    max-height: 62vh; max-height: 62dvh; overflow: auto; overscroll-behavior: contain;
   }
-  .card .kind { margin-right: 30px; }
-  .compose { left: 8px; right: 8px; top: auto; bottom: 8px; width: auto; max-height: 82vh; }
+  .x {
+    display: block; position: absolute; right: 2px; top: 2px; width: 44px; height: 44px; border: 0; background: none;
+    color: var(--muted); font-size: 24px; cursor: pointer;
+  }
+  .card .kind { margin-right: 36px; }
+  .compose {
+    left: calc(8px + var(--safe-l)); right: calc(8px + var(--safe-r)); top: auto; bottom: calc(8px + var(--safe-b)); width: auto;
+    max-height: 82vh; max-height: 82dvh; overscroll-behavior: contain;
+  }
+  /* Save and Cancel stay in reach however far the form has scrolled. */
+  .compose .btns {
+    position: sticky; bottom: -16px; z-index: 1; margin: 0 -16px -16px; padding: 10px 16px calc(12px + var(--safe-b) / 2);
+    background: var(--hud); border-top: 1px solid var(--line);
+  }
   .row { grid-template-columns: 1fr 1fr; }
   .row .fld:first-child { grid-column: 1 / -1; }
-  .picking { font-size: 14px; }
+  .picking { top: calc(var(--top-h) + 66px); max-width: calc(100% - 16px); font-size: 14px; white-space: normal; text-align: center; }
+  .pad3d, .hint3d { right: calc(12px + var(--safe-r)); }
+}
+
+/* Landscape phones are short: tighten the stack of controls and sheets. */
+@media (max-height: 520px) and (max-width: 950px) {
+  .keys { bottom: calc(30px + var(--safe-b)); }
+  .keys button, .keys a { min-height: 36px; }
+  .card { max-height: calc(100dvh - var(--top-h) - 16px); }
+  .compose { max-height: calc(100dvh - var(--top-h) - 16px); }
+  .sidebtn { top: calc(var(--top-h) + 6px); }
+  .side { top: calc(var(--top-h) + 58px); }
 }
 
 @media (prefers-reduced-motion: reduce) {

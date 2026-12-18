@@ -12,6 +12,10 @@ export const metadata: Metadata = {
 
 export const viewport: Viewport = {
   themeColor: "#141418",
+  // Lets the bars sit behind a notch (the CSS adds the safe-area padding), and shrinks the page when
+  // the on-screen keyboard opens so the new mission sheet stays above it.
+  viewportFit: "cover",
+  interactiveWidget: "resizes-content",
 };
 
 export default function RootLayout({ children }: LayoutProps<"/">) {
