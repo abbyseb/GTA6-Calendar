@@ -8,9 +8,12 @@ import {
   freshSession,
   GoogleAuthError,
   insertEvent,
+  isObj,
   isSession,
   SESSION_COOKIE,
   SESSION_MAX_AGE,
+  setEventDone,
+  str,
   upcomingEvents,
   writableCalendar,
   type AuthConfig,
@@ -36,7 +39,7 @@ export async function GET(request: NextRequest) {
   try {
     const session = await freshSession(cfg, stored);
     const page = await upcomingEvents(session.access, DAYS);
-    const events = page.items.map((i) => parseEvent(i.item, page.timeZone, i.calendar, i.source)).filter((e) => e !== null);
+    const events = page.items.map((i) => parseEvent(i.item, page.timeZone, i.calendar, i.source, i.calendarId)).filter((e) => e !== null);
     const places = await geocodeAll(events.filter((e) => !e.coords).map((e) => e.location));
 
     const missions = [];
@@ -108,7 +111,7 @@ export async function POST(request: NextRequest) {
     const coords = m.coords ?? (where && !looksOnline(where) ? await geocode(where).catch(() => null) : null);
     const created = await insertEvent(session.access, calendar.id, eventBody(m, calendar.timeZone, coords), m.notify);
 
-    const ev = parseEvent(created, calendar.timeZone, calendar.primary ? "" : calendar.name);
+    const ev = parseEvent(created, calendar.timeZone, calendar.primary ? "" : calendar.name, 0, calendar.id);
     const invited = m.notify ? m.guests.length : 0;
     const body: CreateResponse = ev
       ? { status: "ok", mission: coords ? toMission(ev, coords) : null, unplaced: coords ? null : toUnplaced(ev), invited }
@@ -123,5 +126,42 @@ export async function POST(request: NextRequest) {
     }
     console.error("Creating event failed", err);
     return reply({ status: "error", message: "Couldn't save to Google Calendar. Try again in a moment." }, 502);
+  }
+}
+
+/** Marks one of the user's missions done, or not done, on its Google Calendar event. */
+export async function PATCH(request: NextRequest) {
+  await connection();
+  const cfg = authConfig();
+  if (!cfg) return reply({ status: "error", message: "Google sign-in isn't set up" }, 503);
+  if (request.headers.get("origin") !== request.nextUrl.origin) {
+    return reply({ status: "error", message: "Request came from another site" }, 403);
+  }
+  const stored = await unseal(request.cookies.get(SESSION_COOKIE)?.value, cfg.secret);
+  if (!isSession(stored)) return reply({ status: "error", message: "Sign in with Google first", signIn: true }, 401);
+  if (stored.canWrite !== true) {
+    return reply({ status: "error", message: "Sign in again so Mission Map can save completed missions", signIn: true }, 403);
+  }
+
+  const body: unknown = await request.json().catch(() => null);
+  const calendarId = isObj(body) ? str(body, "calendarId") : undefined;
+  const eventId = isObj(body) ? str(body, "eventId") : undefined;
+  if (!calendarId || !eventId || !isObj(body) || typeof body.done !== "boolean") {
+    return reply({ status: "error", message: "Missing mission details" }, 400);
+  }
+
+  try {
+    const session = await freshSession(cfg, stored);
+    await setEventDone(session.access, calendarId, eventId, body.done);
+    return keepSession(NextResponse.json({ status: "ok" }, { headers: { "Cache-Control": "no-store" } }), request, cfg, session, stored);
+  } catch (err) {
+    if (err instanceof GoogleAuthError) {
+      return reply({ status: "error", message: "Your Google sign-in expired. Sign in again.", signIn: true }, 401);
+    }
+    if (err instanceof CalendarWriteError && (err.status === 403 || err.status === 404)) {
+      return reply({ status: "error", message: "Google won't let Mission Map change that event" }, 403);
+    }
+    console.error("Marking mission done failed", err);
+    return reply({ status: "error", message: "Couldn't save that. Try again in a moment." }, 502);
   }
 }

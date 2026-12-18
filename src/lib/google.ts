@@ -182,6 +182,8 @@ export interface CalendarItem {
   calendar: string;
   /** Position of that calendar in the list, 0 for the primary one. */
   source: number;
+  /** Id of that calendar, for updating its events. */
+  calendarId: string;
   item: unknown;
 }
 
@@ -293,7 +295,7 @@ export async function upcomingEvents(access: string, days: number): Promise<Cale
       const key = `${str(item, "iCalUID") ?? str(item, "id")}|${start}`;
       if (seen.has(key)) continue;
       seen.add(key);
-      items.push({ calendar: cal.primary ? "" : cal.name, source, item });
+      items.push({ calendar: cal.primary ? "" : cal.name, source, calendarId: cal.id, item });
     }
   }
   items.sort((a, b) => startMs(a.item) - startMs(b.item));
@@ -338,4 +340,22 @@ export async function insertEvent(access: string, calendarId: string, event: Jso
 function startMs(item: unknown): number {
   const start = isObj(item) && isObj(item.start) ? item.start : {};
   return Date.parse(str(start, "dateTime") ?? str(start, "date") ?? "") || 0;
+}
+
+/** Marks an event done, or not done, with a private property on the event. A patch merges
+ *  into the event's other private properties, and null removes the key. */
+export async function setEventDone(access: string, calendarId: string, eventId: string, done: boolean): Promise<void> {
+  const url = `${API}/calendars/${encodeURIComponent(calendarId)}/events/${encodeURIComponent(eventId)}?sendUpdates=none`;
+  const res = await fetch(url, {
+    method: "PATCH",
+    headers: { Authorization: `Bearer ${access}`, "Content-Type": "application/json" },
+    body: JSON.stringify({ extendedProperties: { private: { mmDone: done ? "1" : null } } }),
+    cache: "no-store",
+  });
+  if (res.status === 401) throw new GoogleAuthError("unauthorized");
+  if (!res.ok) {
+    const json: unknown = await res.json().catch(() => null);
+    const err = isObj(json) && isObj(json.error) ? str(json.error, "message") : undefined;
+    throw new CalendarWriteError(err ?? `Calendar API returned ${res.status}`, res.status);
+  }
 }

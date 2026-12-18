@@ -2,7 +2,7 @@
 
 export type MissionCategory = "main" | "side" | "other";
 
-export type IconKey = "case" | "dumb" | "ppl" | "star" | "flag" | "dots" | "clock" | "coffee";
+export type IconKey = "case" | "dumb" | "ppl" | "star" | "flag" | "dots" | "clock" | "coffee" | "check";
 
 export interface Mission {
   id: string;
@@ -31,6 +31,11 @@ export interface Mission {
   url?: string;
   /** Name of a non-primary calendar the event came from. */
   calendar?: string;
+  /** Marked completed by the user. Kept on the event itself, so it follows them across devices. */
+  done?: boolean;
+  /** Which calendar and event to update when marking it done; real events only. */
+  calendarId?: string;
+  eventId?: string;
 }
 
 /** A calendar event with no location the map can show. */
@@ -246,6 +251,8 @@ export const CATEGORIES: { key: MissionCategory; name: string; icon: IconKey }[]
   { key: "side", name: "Side missions", icon: "flag" },
   { key: "other", name: "Other", icon: "dots" },
 ];
+
+export const COMPLETED = { name: "Completed", icon: "check" } as const;
 
 export const CATEGORY_LABEL: Record<MissionCategory, string> = {
   main: "Main mission",

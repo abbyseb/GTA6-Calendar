@@ -133,6 +133,9 @@ button, a { font: inherit; color: inherit; }
   font: 700 13px var(--display); text-transform: uppercase; text-decoration: none; cursor: pointer; white-space: nowrap;
 }
 .btns > *:hover, .btns .on { background: var(--pink); }
+.card .btns kbd { display: inline; margin-left: 6px; color: inherit; opacity: 0.65; font: 700 11px var(--body); }
+.btns .go { background: var(--pink); }
+.btns .go:hover { background: #fff; }
 .x { display: none; }
 
 /* ---------- "will appreciate this" line ---------- */
@@ -144,6 +147,44 @@ button, a { font: inherit; color: inherit; }
   background: var(--pink); color: #141418; font: 700 11px var(--display);
 }
 .why { margin: 3px 0 0 31px; color: var(--muted); font-size: 13px; }
+
+/* ---------- completed missions, banner and alerts ---------- */
+.pin.done svg { filter: grayscale(1); opacity: 0.55; }
+.pin.done::before {
+  content: "✓"; position: absolute; z-index: 1; top: -3px; right: -4px; width: 17px; height: 17px; border-radius: 50%;
+  background: var(--pink); color: #141418; font: 700 11px/17px var(--body); text-align: center;
+}
+.passed {
+  position: fixed; inset: 0; z-index: 45; display: grid; place-content: center; text-align: center; pointer-events: none;
+  background: rgba(14, 14, 18, 0.5); -webkit-backdrop-filter: blur(9px); backdrop-filter: blur(9px);
+  animation: passed-veil 2.6s both;
+}
+.passed-text { animation: passed-text 2.6s both; }
+.passed p { margin: 0; text-shadow: 0 2px 16px rgba(0, 0, 0, 0.8); }
+.passed-big { white-space: nowrap; color: var(--pink); font-size: clamp(40px, 9vw, 92px); line-height: 1; letter-spacing: 0.04em; }
+.passed-title { white-space: nowrap; margin-top: 6px; color: var(--ink); font-size: clamp(18px, 3vw, 28px); }
+@keyframes passed-veil {
+  0% { opacity: 0; }
+  12% { opacity: 1; }
+  80% { opacity: 1; }
+  100% { opacity: 0; }
+}
+@keyframes passed-text {
+  0% { transform: scale(1.25); }
+  12%, 100% { transform: scale(1); }
+}
+.toast {
+  position: fixed; z-index: 40; left: 50%; bottom: 44px; transform: translateX(-50%); width: min(380px, calc(100% - 24px));
+  display: flex; align-items: stretch; background: var(--hud); border-radius: 4px; border-left: 3px solid var(--pink);
+  box-shadow: 0 14px 40px rgba(0, 0, 0, 0.55);
+}
+.toast-main {
+  flex: 1; display: grid; gap: 2px; padding: 10px 12px; border: 0; background: none; text-align: left; cursor: pointer; color: var(--ink);
+}
+.toast-main:disabled { cursor: default; }
+.toast-main strong { color: var(--pink); font-size: 17px; line-height: 1.1; }
+.toast-main span { color: #d4d4da; font-size: 14px; }
+.toast-x { width: 40px; border: 0; background: none; color: var(--muted); font-size: 22px; cursor: pointer; }
 
 /* ---------- 3D camera controls ---------- */
 /* Mouse and trackpad get a hint card; touch screens get the button pad. */
@@ -283,6 +324,7 @@ button, a { font: inherit; color: inherit; }
 }
 
 @media (prefers-reduced-motion: reduce) {
+  .passed, .passed-text { animation: none; }
   .pin.dest::after { animation: none; }
   .card, .pin svg { transition: none; }
 }

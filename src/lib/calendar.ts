@@ -41,6 +41,9 @@ export interface CalendarEvent {
   /** Exact spot saved by Mission Map, so the event needs no geocoding. */
   coords?: [number, number];
   calendar?: string;
+  done?: boolean;
+  calendarId?: string;
+  eventId?: string;
 }
 
 function localParts(iso: string, timeZone: string): { date: string; time: string } {
@@ -78,7 +81,7 @@ function initials(title: string): string {
 }
 
 /** Reads one item from the Calendar API, or null for events the map should skip. */
-export function parseEvent(item: unknown, timeZone: string, calendar = "", source = 0): CalendarEvent | null {
+export function parseEvent(item: unknown, timeZone: string, calendar = "", source = 0, calendarId = ""): CalendarEvent | null {
   if (!isObj(item) || item.status === "cancelled") return null;
   if (SKIPPED_TYPES.has(str(item, "eventType") ?? "")) return null;
   const id = str(item, "id");
@@ -117,6 +120,9 @@ export function parseEvent(item: unknown, timeZone: string, calendar = "", sourc
     appreciate: saved.appreciate,
     coords: saved.coords,
     calendar: calendar || undefined,
+    done: saved.done,
+    calendarId: calendarId || undefined,
+    eventId: id,
   };
 }
 
@@ -163,7 +169,16 @@ export function toMission(ev: CalendarEvent, coords: [number, number]): Mission 
     coords,
     url: ev.url,
     calendar: ev.calendar,
+    done: ev.done,
+    calendarId: ev.calendarId,
+    eventId: ev.eventId,
   };
+}
+
+/** A string that changes only when the missions on show do, so a background refresh
+ *  that found nothing new doesn't rebuild the pins. */
+export function missionsSignature(v: Extract<MissionsResponse, { status: "ok" }>): string {
+  return JSON.stringify([v.missions, v.unplaced]);
 }
 
 export function toUnplaced(ev: CalendarEvent): UnplacedMission {

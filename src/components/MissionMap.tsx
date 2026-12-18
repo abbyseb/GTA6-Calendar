@@ -1,24 +1,44 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import type { GeoJSONSource, Map as MapLibreMap, Marker } from "maplibre-gl";
 import "maplibre-gl/dist/maplibre-gl.css";
 
-import { focusBounds, isMissionsResponse, type MissionsResponse } from "@/lib/calendar";
+import { focusBounds, isMissionsResponse, missionsSignature, type MissionsResponse } from "@/lib/calendar";
 import { isPlacesResponse, type PlaceHit } from "@/lib/geocode";
 import type { CreateResponse } from "@/lib/newMission";
-import { CATEGORIES, CITY_VIEW, HOME, MISSIONS, type Mission, type MissionCategory } from "@/lib/events";
+import { CATEGORIES, CITY_VIEW, COMPLETED, HOME, MISSIONS, type Mission, type MissionCategory } from "@/lib/events";
+import { isObj, str } from "@/lib/google";
 import { distanceKm, formatWhen } from "@/lib/format";
 import { missionMapStyle, ROUTE_COLOR } from "@/lib/mapStyle";
 import { CameraHint, CameraPad, type CameraMove } from "./CameraPad";
 import { Icon } from "./icons";
 import { MissionCard } from "./MissionCard";
+import { MissionPassed } from "./MissionPassed";
 import { NewMissionForm } from "./NewMissionForm";
 import { DRAFT_SVG, HOME_SVG, pinSvg } from "./pin";
+import { Toast } from "./Toast";
+import { useAlerts, type Alert } from "./useAlerts";
 
 const TOUR_MS = 3600;
 const HIDE_DELAY_MS = 220;
 const NOTICE_MS = 3200;
+const TOAST_MS = 12_000;
+const PASSED_MS = 2600;
+const ALERTS_KEY = "mm-alerts";
+
+// The saved alerts choice, read from localStorage without a mismatch against the server render.
+const watchAlerts = (cb: () => void) => {
+  window.addEventListener(ALERTS_KEY, cb);
+  return () => window.removeEventListener(ALERTS_KEY, cb);
+};
+function savedAlerts(): boolean {
+  try {
+    return window.localStorage.getItem(ALERTS_KEY) === "1";
+  } catch {
+    return false;
+  }
+}
 const SIDEBAR_W = 232;
 const MAX_PITCH = 70;
 // Camera speeds while a control is held, per second.
@@ -78,7 +98,7 @@ export default function MissionMap() {
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [pinned, setPinned] = useState(false);
   const [destId, setDestId] = useState<string | null>(null);
-  const [openCats, setOpenCats] = useState<Record<MissionCategory, boolean>>({ main: true, side: false, other: false });
+  const [openCats, setOpenCats] = useState<Record<MissionCategory | "done", boolean>>({ main: true, side: false, other: false, done: false });
   const [sideOpen, setSideOpen] = useState(false);
   const [touring, setTouring] = useState(false);
   const [tourIndex, setTourIndex] = useState(0);
@@ -95,6 +115,17 @@ export default function MissionMap() {
   const [picking, setPicking] = useState(false);
   const [draftPlace, setDraftPlace] = useState<PlaceHit | null>(null);
   const [placeBusy, setPlaceBusy] = useState(false);
+  const savedOn = useSyncExternalStore(watchAlerts, savedAlerts, () => false);
+  /** This visit's choice, which wins over the saved one so alerts still work when storage is blocked. */
+  const [chosen, setChosen] = useState<boolean | null>(null);
+  const alertsOn = chosen ?? savedOn;
+  const [toast, setToast] = useState<Alert | null>(null);
+  const [passed, setPassed] = useState<{ title: string; n: number } | null>(null);
+  /** Completed sample missions, kept in memory only: demo mode has no calendar to save to. */
+  const [demoDone, setDemoDone] = useState<Record<string, boolean>>({});
+  /** Set before a data update that shouldn't re-frame the map (a background refresh, a tick). */
+  const skipFrameRef = useRef(false);
+  const dataRef = useRef<MissionsResponse | null>(null);
   const draftMarkerRef = useRef<Marker | null>(null);
   /** Set while the user is choosing a spot for a new mission; the map's click handler calls it. */
   const pickRef = useRef<((at: [number, number]) => void) | null>(null);
@@ -102,8 +133,13 @@ export default function MissionMap() {
   const signedIn = data?.status === "ok";
   // Sample events only when signed out; a signed-in user never sees made-up events.
   const missions = useMemo<Mission[]>(
-    () => (data?.status === "ok" ? data.missions : data?.status === "demo" ? MISSIONS : []),
-    [data],
+    () =>
+      data?.status === "ok"
+        ? data.missions
+        : data?.status === "demo"
+          ? MISSIONS.map((m) => (demoDone[m.id] ? { ...m, done: true } : m))
+          : [],
+    [data, demoDone],
   );
   const unplaced = data?.status === "ok" ? data.unplaced : [];
   const byId = useCallback((id: string) => missions.find((m) => m.id === id), [missions]);
@@ -112,8 +148,9 @@ export default function MissionMap() {
   // Demo mode starts from Martin Place; a real user starts from where they are, if they share it.
   const origin = signedIn ? here : data?.status === "demo" ? HOME : null;
   const tourList = useMemo(() => {
-    const main = missions.filter((m) => m.category === "main");
-    return main.length > 0 ? main : missions;
+    const open = missions.filter((m) => !m.done);
+    const main = open.filter((m) => m.category === "main");
+    return main.length > 0 ? main : open;
   }, [missions]);
   const bounds = useMemo(() => (signedIn ? focusBounds(missions.map((m) => m.coords)) : null), [signedIn, missions]);
 
@@ -122,6 +159,20 @@ export default function MissionMap() {
     window.setTimeout(() => setNotice((n) => (n === text ? "" : n)), NOTICE_MS);
   }, []);
   const signInRef = useRef<HTMLAnchorElement>(null);
+
+  useEffect(() => {
+    dataRef.current = data;
+  }, [data]);
+  useEffect(() => {
+    if (!toast) return;
+    const t = window.setTimeout(() => setToast(null), TOAST_MS);
+    return () => window.clearTimeout(t);
+  }, [toast]);
+  useEffect(() => {
+    if (!passed) return;
+    const t = window.setTimeout(() => setPassed(null), PASSED_MS);
+    return () => window.clearTimeout(t);
+  }, [passed]);
 
   // ----- load the signed-in user's events, or demo mode -----
   useEffect(() => {
@@ -340,6 +391,10 @@ export default function MissionMap() {
 
   // ----- frame the events once they arrive -----
   useEffect(() => {
+    if (skipFrameRef.current) {
+      skipFrameRef.current = false;
+      return;
+    }
     if (mapReady && data) frame(1000);
   }, [mapReady, data, frame]);
 
@@ -367,6 +422,7 @@ export default function MissionMap() {
       const el = marker.getElement();
       el.classList.toggle("on", id === selectedId);
       el.classList.toggle("dest", id === destId);
+      el.classList.toggle("done", !!missions.find((m) => m.id === id)?.done);
     });
   }, [selectedId, destId, missions]);
 
@@ -593,9 +649,108 @@ export default function MissionMap() {
     return c ? [c.lng, c.lat] : null;
   }, []);
 
+  // ----- completing missions -----
+  const canComplete = useCallback(
+    (m: Mission) =>
+      data?.status === "demo" || (data?.status === "ok" && data.canWrite && data.calendars.some((c) => c.id === m.calendarId)),
+    [data],
+  );
+
+  /** Sets a mission's done flag on screen, without re-framing the map. */
+  const applyDone = useCallback((id: string, done: boolean) => {
+    if (dataRef.current?.status !== "ok") return setDemoDone((d) => ({ ...d, [id]: done }));
+    skipFrameRef.current = true;
+    setData((d) => (d?.status === "ok" ? { ...d, missions: d.missions.map((m) => (m.id === id ? { ...m, done: done || undefined } : m)) } : d));
+  }, []);
+
+  const toggleDone = useCallback(
+    (m: Mission) => {
+      const next = !m.done;
+      applyDone(m.id, next);
+      if (next) setPassed((p) => ({ title: m.title, n: (p?.n ?? 0) + 1 }));
+      if (dataRef.current?.status !== "ok") return;
+      const undo = (message: string) => {
+        applyDone(m.id, !next);
+        if (next) setPassed(null);
+        flash(message);
+      };
+      fetch("/api/missions", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ calendarId: m.calendarId, eventId: m.eventId, done: next }),
+      })
+        .then(async (r) => {
+          if (r.ok) return;
+          const body: unknown = await r.json().catch(() => null);
+          undo((isObj(body) && str(body, "message")) || "Couldn't save that. Try again in a moment.");
+        })
+        .catch(() => undo("Couldn't save that. Check your connection."));
+    },
+    [applyDone, flash],
+  );
+
+  // ----- alerts for new and upcoming missions, while the page is open -----
+  const pollMissions = useCallback(async (): Promise<Mission[] | null> => {
+    try {
+      const res = await fetch("/api/missions", { cache: "no-store" });
+      const body: unknown = await res.json();
+      if (!isMissionsResponse(body) || body.status !== "ok") return null;
+      const prev = dataRef.current;
+      // Only a real change rebuilds the pins, and it never moves the camera.
+      if (!(prev?.status === "ok" && missionsSignature(prev) === missionsSignature(body))) {
+        skipFrameRef.current = true;
+        setData(body);
+      }
+      return body.missions;
+    } catch {
+      return null;
+    }
+  }, []);
+
+  const announce = useCallback((a: Alert) => {
+    setToast(a);
+    // Someone looking at the page sees the toast; a system notification is for when they aren't.
+    if (document.hidden && "Notification" in window && Notification.permission === "granted") {
+      const n = new Notification(a.title, { body: a.body, tag: a.id });
+      n.onclick = () => {
+        window.focus();
+        n.close();
+      };
+    }
+  }, []);
+
+  const { markKnown } = useAlerts({ enabled: alertsOn && signedIn, missions, poll: pollMissions, announce });
+
+  const toggleAlerts = useCallback(async () => {
+    if (!signedIn) return flash("Sign in with Google to get mission alerts");
+    const on = !alertsOn;
+    let allowed = false;
+    if (on && "Notification" in window) {
+      if (Notification.permission === "default") await Notification.requestPermission();
+      allowed = Notification.permission === "granted";
+    }
+    setChosen(on);
+    try {
+      window.localStorage.setItem(ALERTS_KEY, on ? "1" : "0");
+      window.dispatchEvent(new Event(ALERTS_KEY));
+    } catch {
+      // Not saved, so alerts start off next visit.
+    }
+    flash(
+      !on
+        ? "Alerts off"
+        : allowed
+          ? "Alerts on: new and upcoming missions will notify you"
+          : "Alerts on in the app. Allow browser notifications to get them from other tabs",
+    );
+  }, [signedIn, alertsOn, flash]);
+
   const missionSaved = useCallback(
     (res: Extract<CreateResponse, { status: "ok" }>) => {
       stopMission();
+      // Made by the user themselves, so not something to announce back to them.
+      if (res.mission) markKnown(res.mission.id);
+      if (res.unplaced) markKnown(res.unplaced.id);
       setData((d) => {
         if (d?.status !== "ok") return d;
         const byTime = (a: { date: string; start: string }, b: { date: string; start: string }) =>
@@ -615,7 +770,7 @@ export default function MissionMap() {
         window.requestAnimationFrame(() => flyToMission(m));
       }
     },
-    [stopMission, flash, flyToMission],
+    [stopMission, flash, flyToMission, markKnown],
   );
 
   const account = useCallback(async () => {
@@ -651,6 +806,10 @@ export default function MissionMap() {
       else if (k === "r") recenter();
       else if (k === "t") setTouring((t) => !t);
       else if (k === "v") setIs3d((v) => !v);
+      else if (k === "a") void toggleAlerts();
+      else if (k === "c") {
+        if (selected && canComplete(selected)) toggleDone(selected);
+      }
       else if (is3d && CAMERA_KEYS[k]) {
         e.preventDefault();
         if (e.repeat) return;
@@ -673,7 +832,7 @@ export default function MissionMap() {
       window.removeEventListener("keydown", onKey);
       window.removeEventListener("keyup", onKeyUp);
     };
-  }, [closeCard, recenter, comingSoon, account, picking, composing, stopMission, startMission, is3d, holdCamera]);
+  }, [closeCard, recenter, comingSoon, account, picking, composing, stopMission, startMission, is3d, holdCamera, toggleAlerts, selected, canComplete, toggleDone]);
 
   // ----- clock -----
   useEffect(() => {
@@ -684,7 +843,10 @@ export default function MissionMap() {
   }, []);
 
   const grouped = useMemo(
-    () => CATEGORIES.map((c) => ({ ...c, items: missions.filter((m) => m.category === c.key) })),
+    () => [
+      ...CATEGORIES.map((c) => ({ ...c, items: missions.filter((m) => m.category === c.key && !m.done) })),
+      { key: "done" as const, ...COMPLETED, items: missions.filter((m) => m.done) },
+    ],
     [missions],
   );
 
@@ -722,7 +884,7 @@ export default function MissionMap() {
       </div>
 
       <nav className={`side ${sideOpen ? "open" : ""}`} aria-label="Missions">
-        {grouped.map((c) => (
+        {grouped.filter((c) => c.key !== "done" || c.items.length > 0).map((c) => (
           <div key={c.key}>
             <button
               className="cat cap"
@@ -805,6 +967,14 @@ export default function MissionMap() {
         <button className={is3d ? "act" : ""} onClick={() => setIs3d((v) => !v)}>
           3D view <kbd>V</kbd>
         </button>
+        <button
+          className={alertsOn && signedIn ? "act" : ""}
+          onClick={() => void toggleAlerts()}
+          aria-pressed={alertsOn && signedIn}
+          title="Notify me about new and upcoming missions"
+        >
+          Alerts <kbd>A</kbd>
+        </button>
         <button className={touring ? "act" : ""} onClick={() => setTouring((t) => !t)}>
           {touring ? "Stop tour" : "Tour"} <kbd>T</kbd>
         </button>
@@ -851,11 +1021,23 @@ export default function MissionMap() {
         />
       )}
 
+      <Toast
+        alert={toast}
+        onDismiss={() => setToast(null)}
+        onOpen={(id) => {
+          const m = byId(id);
+          setToast(null);
+          if (m) flyToMission(m);
+        }}
+      />
+      {passed && <MissionPassed key={passed.n} title={passed.title} />}
+
       <MissionCard
         ref={cardRef}
         mission={selected}
         isDestination={!!selected && selected.id === destId}
         onToggleDestination={() => selected && toggleDestination(selected)}
+        onToggleDone={selected && canComplete(selected) ? () => toggleDone(selected) : undefined}
         onClose={closeCard}
         onPointerEnter={() => window.clearTimeout(hideTimer.current)}
         onPointerLeave={() => {

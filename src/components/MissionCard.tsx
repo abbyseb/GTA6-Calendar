@@ -10,13 +10,15 @@ interface Props {
   mission: Mission | null;
   isDestination: boolean;
   onToggleDestination: () => void;
+  /** Absent when this mission can't be marked done (a read-only calendar). */
+  onToggleDone?: () => void;
   onClose: () => void;
   onPointerEnter: () => void;
   onPointerLeave: () => void;
 }
 
 /** The dark HUD card shown beside a pin on hover or click. */
-export function MissionCard({ ref, mission: m, isDestination, onToggleDestination, onClose, onPointerEnter, onPointerLeave }: Props) {
+export function MissionCard({ ref, mission: m, isDestination, onToggleDestination, onToggleDone, onClose, onPointerEnter, onPointerLeave }: Props) {
   return (
     <article
       ref={ref}
@@ -35,7 +37,9 @@ export function MissionCard({ ref, mission: m, isDestination, onToggleDestinatio
           <header>
             <span className="badge">{m.icon ? <Icon name={m.icon} strokeWidth={2.2} /> : m.initials}</span>
             <h3 className="cap">{m.title}</h3>
-            <span className={`kind cap ${m.category !== "main" ? "muted" : ""}`}>{CATEGORY_LABEL[m.category]}</span>
+            <span className={`kind cap ${m.category !== "main" && !m.done ? "muted" : ""}`}>
+              {m.done ? "Completed" : CATEGORY_LABEL[m.category]}
+            </span>
           </header>
           {m.appreciate && (
             <div className="appr-wrap">
@@ -71,6 +75,11 @@ export function MissionCard({ ref, mission: m, isDestination, onToggleDestinatio
             </div>
           )}
           <div className="btns">
+            {onToggleDone && (
+              <button className={m.done ? "on" : "go"} onClick={onToggleDone}>
+                {m.done ? "Mark not done" : "Complete mission"} <kbd>C</kbd>
+              </button>
+            )}
             <button className={isDestination ? "on" : ""} onClick={onToggleDestination}>
               {isDestination ? "Remove destination" : "Set destination"}
             </button>

@@ -46,6 +46,11 @@ When the app is deployed, add `https://<your-domain>` as another JavaScript orig
 
 While the Google app is in Testing, Google ends the sign-in after 7 days; press G to sign in again.
 
+### Completing missions and alerts
+
+- **Complete mission** (or **C**) on a mission card shows a "Mission passed" banner, greys the pin with a tick and moves it to **Completed** in the sidebar. For your own calendars it is saved on the Google Calendar event itself (a private property, `mmDone`), so it follows you across devices and nothing else in the event changes. Shared calendars you can't edit don't offer the button, and signed out the sample missions only remember it until you reload.
+- **Alerts** (**A**) asks the browser for notification permission once, then checks your calendar every minute while the page is open. A mission that turns up on the calendar, or one that starts within 10 minutes, shows a toast; if the tab is in the background it is a system notification too. Nothing is sent while the page is closed: that needs a server to push, which comes with the deploy.
+
 ### How events become missions
 
 - Events come from every calendar ticked in your Google Calendar sidebar (your own, shared ones, and Outlook or iCloud calendars subscribed in Google), from now to 30 days ahead. An event that appears on two calendars shows once. Public holiday and birthday calendars are left out, since they never have a place. Google refreshes subscribed outside calendars only every few hours, so their new events show up late. Cancelled events, events you declined, birthdays, working-location and out-of-office entries are skipped. 
@@ -71,6 +76,8 @@ If you signed in before creating missions existed, the form asks you to sign in 
 | --- | --- |
 | Hover / click a pin | Open the mission card |
 | N | New mission |
+| C | Complete the open mission (or mark it not done) |
+| A | Alerts on or off: notify about new and upcoming missions |
 | P | Add location (coming soon) |
 | R | Recenter on the city |
 | V | Toggle 3D view |

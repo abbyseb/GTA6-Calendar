@@ -178,7 +178,7 @@ export function readAppreciation(ext: Json, description: string): Appreciation |
 }
 
 /** Mission Map's own fields on an event it created; empty for any other event. */
-export function readMissionProps(item: Json, description = ""): { category?: MissionCategory; appreciate?: Appreciation; coords?: [number, number] } {
+export function readMissionProps(item: Json, description = ""): { category?: MissionCategory; appreciate?: Appreciation; coords?: [number, number]; done?: boolean } {
   const ext = isObj(item.extendedProperties) && isObj(item.extendedProperties.private) ? item.extendedProperties.private : {};
   const cat = str(ext, "mmCategory");
   const lng = Number(str(ext, "mmLng"));
@@ -187,5 +187,6 @@ export function readMissionProps(item: Json, description = ""): { category?: Mis
     category: cat === "main" || cat === "side" || cat === "other" ? cat : undefined,
     appreciate: readAppreciation(ext, description),
     coords: lngLat(str(ext, "mmLng") && str(ext, "mmLat") ? [lng, lat] : null) ?? undefined,
+    done: str(ext, "mmDone") === "1" || undefined,
   };
 }
