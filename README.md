@@ -74,6 +74,7 @@ If you signed in before creating missions existed, the form asks you to sign in 
 | P | Add location (coming soon) |
 | R | Recenter on the city |
 | V | Toggle 3D view |
+| Arrows, Q / E, W / S, + / −, 0 | In 3D view: pan, rotate, tilt, zoom, reset the view (also on-screen buttons; hold to repeat) |
 | T | Tour the main missions |
 | G | Sign in with Google / sign out |
 | Esc | Close the card or new-mission panel, or stop the tour |

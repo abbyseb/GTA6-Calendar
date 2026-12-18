@@ -145,6 +145,24 @@ button, a { font: inherit; color: inherit; }
 }
 .why { margin: 3px 0 0 31px; color: var(--muted); font-size: 13px; }
 
+/* ---------- 3D camera pad ---------- */
+.pad3d {
+  position: absolute; right: 14px; top: calc(var(--top-h) + 12px); z-index: 15; padding: 8px;
+  background: var(--hud); border-radius: 4px; box-shadow: 0 8px 24px rgba(0, 0, 0, 0.4);
+  -webkit-user-select: none; user-select: none;
+}
+.pad-grid { display: grid; grid-template-columns: repeat(4, 44px); grid-auto-rows: 44px; gap: 4px; }
+.pad3d button {
+  position: relative; display: grid; place-items: center; border: 0; border-radius: 3px; padding: 0; cursor: pointer;
+  background: var(--hud-2); color: var(--ink); touch-action: none;
+}
+.pad3d button svg { width: 22px; height: 22px; }
+.pad3d button:hover { background: var(--pink-deep); }
+.pad3d button:active { background: var(--pink); color: #141418; }
+.pad3d kbd { position: absolute; right: 4px; bottom: 2px; font: 700 10.5px var(--body); color: #c4c4cc; }
+.pad3d button:active kbd { color: #141418; }
+.pad-hint { margin: 6px 2px 0; max-width: 188px; color: var(--muted); font-size: 11px; line-height: 1.3; }
+
 /* ---------- new mission panel ---------- */
 .composing .keys { display: none; }
 .compose {

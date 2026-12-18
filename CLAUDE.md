@@ -73,7 +73,7 @@ scripts/            build helpers (copy-maplibre-worker.mjs)
 - Palette: dark land `#1b1d22`, water `#0e3a46`, motorways amber `#c48a2e`, accent hot pink `#ff4fa3`, HUD panels `rgba(22,22,27,.94)`. Add colours as CSS variables, not inline hex in components.
 - Type: Barlow Condensed (700, uppercase) for titles and HUD labels, Barlow for body text, both via `next/font`.
 - Pins: pink teardrop for main missions, black with pink for side missions and other. Initials or an icon inside.
-- Every control has a keyboard shortcut and a visible hint (N, P, R, V, T, G, Esc). Keep `:focus-visible` outlines.
+- Every control has a keyboard shortcut and a visible hint (N, P, R, V, T, G, Esc; in 3D view also arrows, Q/E, W/S, +/−, 0). Keep `:focus-visible` outlines.
 - Must work on phones: sidebar collapses to a "Missions" button and the card becomes a bottom sheet under 700px.
 - Respect `prefers-reduced-motion`.
 - Keep the map attribution visible (OpenFreeMap, OpenMapTiles, OpenStreetMap). It is a licence requirement.

@@ -10,6 +10,7 @@ import type { CreateResponse } from "@/lib/newMission";
 import { CATEGORIES, CITY_VIEW, HOME, MISSIONS, type Mission, type MissionCategory } from "@/lib/events";
 import { distanceKm, formatWhen } from "@/lib/format";
 import { missionMapStyle, ROUTE_COLOR } from "@/lib/mapStyle";
+import { CameraPad, type CameraMove } from "./CameraPad";
 import { Icon } from "./icons";
 import { MissionCard } from "./MissionCard";
 import { NewMissionForm } from "./NewMissionForm";
@@ -19,6 +20,10 @@ const TOUR_MS = 3600;
 const HIDE_DELAY_MS = 220;
 const NOTICE_MS = 3200;
 const SIDEBAR_W = 232;
+const PAN_PX = 140;
+const ROTATE_DEG = 30;
+const TILT_DEG = 10;
+const MAX_PITCH = 70;
 
 const AUTH_ERRORS: Record<string, string> = {
   access_denied: "Sign-in cancelled",
@@ -35,6 +40,22 @@ function takeAuthError(): string {
   window.history.replaceState(null, "", url.pathname + url.search + url.hash);
   return AUTH_ERRORS[err] ?? "Google sign-in failed. Try again.";
 }
+
+/** Shortcuts for the 3D camera, active only in 3D view. */
+const CAMERA_KEYS: Record<string, CameraMove> = {
+  arrowup: "panUp",
+  arrowdown: "panDown",
+  arrowleft: "panLeft",
+  arrowright: "panRight",
+  q: "rotateLeft",
+  e: "rotateRight",
+  w: "tiltUp",
+  s: "tiltDown",
+  "=": "zoomIn",
+  "+": "zoomIn",
+  "-": "zoomOut",
+  "0": "reset",
+};
 
 /** Room left for the sidebar when framing the map, so pins don't sit under it. */
 const sidePad = () => (window.innerWidth > 700 ? SIDEBAR_W : 0);
@@ -218,7 +239,7 @@ export default function MissionMap() {
         zoom: CITY_VIEW.zoom,
         minZoom: 9,
         maxZoom: 19,
-        maxPitch: 70,
+        maxPitch: MAX_PITCH,
         attributionControl: false,
       });
       map.addControl(
@@ -380,6 +401,27 @@ export default function MissionMap() {
     mapRef.current?.easeTo({ pitch: is3d ? 60 : 0, bearing: is3d ? -20 : 0, duration: 800 });
   }, [is3d]);
 
+  /** One step of the on-screen and keyboard camera controls. Pans move in screen directions,
+   *  so they stay intuitive however the map is rotated. */
+  const moveCamera = useCallback((move: CameraMove) => {
+    const map = mapRef.current;
+    if (!map) return;
+    const opts = { duration: 220 };
+    switch (move) {
+      case "panUp": return map.panBy([0, -PAN_PX], opts);
+      case "panDown": return map.panBy([0, PAN_PX], opts);
+      case "panLeft": return map.panBy([-PAN_PX, 0], opts);
+      case "panRight": return map.panBy([PAN_PX, 0], opts);
+      case "rotateLeft": return void map.easeTo({ bearing: map.getBearing() - ROTATE_DEG, ...opts });
+      case "rotateRight": return void map.easeTo({ bearing: map.getBearing() + ROTATE_DEG, ...opts });
+      case "tiltUp": return void map.easeTo({ pitch: Math.min(MAX_PITCH, map.getPitch() + TILT_DEG), ...opts });
+      case "tiltDown": return void map.easeTo({ pitch: Math.max(0, map.getPitch() - TILT_DEG), ...opts });
+      case "zoomIn": return void map.zoomTo(map.getZoom() + 1, opts);
+      case "zoomOut": return void map.zoomTo(map.getZoom() - 1, opts);
+      case "reset": return void map.easeTo({ pitch: 60, bearing: -20, duration: 500 });
+    }
+  }, []);
+
   // ----- tour through main missions -----
   useEffect(() => {
     if (!touring || tourList.length === 0) return;
@@ -537,12 +579,16 @@ export default function MissionMap() {
       else if (k === "r") recenter();
       else if (k === "t") setTouring((t) => !t);
       else if (k === "v") setIs3d((v) => !v);
+      else if (is3d && CAMERA_KEYS[k]) {
+        e.preventDefault();
+        moveCamera(CAMERA_KEYS[k]);
+      }
       else if (k === "p") comingSoon();
       else if (k === "g") void account();
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [closeCard, recenter, comingSoon, account, picking, composing, stopMission, startMission]);
+  }, [closeCard, recenter, comingSoon, account, picking, composing, stopMission, startMission, is3d, moveCamera]);
 
   // ----- clock -----
   useEffect(() => {
@@ -653,6 +699,8 @@ export default function MissionMap() {
           Missions <span className="pink">{missions.length}</span>
         </button>
       )}
+
+      {is3d && !composing && <CameraPad onMove={moveCamera} />}
 
       <div className="keys cap">
         <button onClick={startMission}>
