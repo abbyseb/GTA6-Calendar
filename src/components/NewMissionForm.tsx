@@ -2,7 +2,7 @@
 
 import { useEffect, useId, useMemo, useRef, useState, type FormEvent, type KeyboardEvent } from "react";
 import type { MissionCategory, Person } from "@/lib/events";
-import { formatWhen, initialsOf } from "@/lib/format";
+import { formatDmy, formatWhen, initialsOf, maskDmy, parseDmy } from "@/lib/format";
 import { isPlacesResponse, type PlaceHit } from "@/lib/geocode";
 import type { WritableCalendar } from "@/lib/google";
 import { appreciateLine, isCreateResponse, isEmail, LIMITS, type CreateResponse } from "@/lib/newMission";
@@ -54,7 +54,9 @@ export function NewMissionForm({ calendars, people, canWrite, place, placeBusy, 
   const [title, setTitle] = useState("");
   const [calendarId, setCalendarId] = useState(calendars[0]?.id ?? "");
   const [category, setCategory] = useState<MissionCategory>("main");
+  /** ISO date for saving, or "" while the typed DD/MM/YYYY isn't a real date yet. */
   const [date, setDate] = useState(times.date);
+  const [dateText, setDateText] = useState(() => formatDmy(times.date));
   const [start, setStart] = useState(times.start);
   const [end, setEnd] = useState(times.end);
   const [allDay, setAllDay] = useState(false);
@@ -179,7 +181,7 @@ export function NewMissionForm({ calendars, people, canWrite, place, placeBusy, 
     if (!canWrite) return "Sign in again so Mission Map can add events to your calendar";
     if (!title.trim()) return "Give the mission a name";
     if (!calendar) return "Pick a calendar";
-    if (!date) return "Pick a date";
+    if (!date) return "Enter the date as DD/MM/YYYY";
     if (!allDay && (!start || !end)) return "Pick a start and end time";
     if (!allDay && start === end) return "End time must differ from the start";
     if (tagQuery.trim()) return "Press Enter to tag the person you typed, or clear the box";
@@ -323,7 +325,18 @@ export function NewMissionForm({ calendars, people, canWrite, place, placeBusy, 
           <div className="row">
             <label className="fld">
               <span>Date</span>
-              <input type="date" value={date} onChange={(e) => setDate(e.target.value)} required />
+              <input
+                value={dateText}
+                onChange={(e) => {
+                  const text = maskDmy(e.target.value);
+                  setDateText(text);
+                  setDate(parseDmy(text));
+                }}
+                inputMode="numeric"
+                autoComplete="off"
+                placeholder="DD/MM/YYYY"
+                required
+              />
             </label>
             {!allDay && (
               <>
