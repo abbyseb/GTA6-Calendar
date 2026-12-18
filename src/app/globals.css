@@ -145,7 +145,25 @@ button, a { font: inherit; color: inherit; }
 }
 .why { margin: 3px 0 0 31px; color: var(--muted); font-size: 13px; }
 
-/* ---------- 3D camera pad ---------- */
+/* ---------- 3D camera controls ---------- */
+/* Mouse and trackpad get a hint card; touch screens get the button pad. */
+.hint3d {
+  position: absolute; right: 14px; top: calc(var(--top-h) + 12px); z-index: 15; padding: 10px 12px; max-width: 250px;
+  background: var(--hud); border-radius: 4px; box-shadow: 0 8px 24px rgba(0, 0, 0, 0.4); font-size: 13px; line-height: 1.5;
+}
+.hint3d p { margin: 0; color: var(--muted); }
+.hint3d p span { color: var(--ink); font-weight: 600; }
+.hint3d p span::after { content: " · "; color: var(--muted); font-weight: 400; }
+.hint3d .keysline { margin-top: 6px; padding-top: 6px; border-top: 1px solid var(--line); }
+.hint3d kbd {
+  display: inline-block; min-width: 18px; margin-right: 3px; padding: 0 4px; border-radius: 3px; text-align: center;
+  background: var(--hud-2); color: var(--ink); font: 700 13px var(--display);
+}
+.pad3d { display: none; }
+@media (pointer: coarse) {
+  .hint3d { display: none; }
+  .pad3d { display: block; }
+}
 .pad3d {
   position: absolute; right: 14px; top: calc(var(--top-h) + 12px); z-index: 15; padding: 8px;
   background: var(--hud); border-radius: 4px; box-shadow: 0 8px 24px rgba(0, 0, 0, 0.4);

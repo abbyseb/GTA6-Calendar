@@ -10,7 +10,7 @@ import type { CreateResponse } from "@/lib/newMission";
 import { CATEGORIES, CITY_VIEW, HOME, MISSIONS, type Mission, type MissionCategory } from "@/lib/events";
 import { distanceKm, formatWhen } from "@/lib/format";
 import { missionMapStyle, ROUTE_COLOR } from "@/lib/mapStyle";
-import { CameraPad, type CameraMove } from "./CameraPad";
+import { CameraHint, CameraPad, type CameraMove } from "./CameraPad";
 import { Icon } from "./icons";
 import { MissionCard } from "./MissionCard";
 import { NewMissionForm } from "./NewMissionForm";
@@ -700,7 +700,12 @@ export default function MissionMap() {
         </button>
       )}
 
-      {is3d && !composing && <CameraPad onMove={moveCamera} />}
+      {is3d && !composing && (
+        <>
+          <CameraHint />
+          <CameraPad onMove={moveCamera} />
+        </>
+      )}
 
       <div className="keys cap">
         <button onClick={startMission}>

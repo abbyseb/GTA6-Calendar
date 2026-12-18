@@ -54,6 +54,18 @@ const LAYOUT: (Control | null)[] = [
   null,
 ];
 
+/** For mouse and trackpad, where the gestures and keys do the job and a button pad would only add clutter. */
+export function CameraHint() {
+  return (
+    <div className="hint3d" role="note" aria-label="3D view controls">
+      <p><span>Drag</span> pan</p>
+      <p><span>Right-drag or Ctrl-drag</span> rotate and tilt</p>
+      <p><span>Scroll</span> zoom</p>
+      <p className="keysline"><kbd>Q</kbd><kbd>E</kbd> rotate <kbd>W</kbd><kbd>S</kbd> tilt <kbd>0</kbd> reset</p>
+    </div>
+  );
+}
+
 /** On-screen camera controls for the 3D view, sized for fingers. Holding a button keeps moving. */
 export function CameraPad({ onMove }: { onMove: (move: CameraMove) => void }) {
   const timer = useRef(0);
